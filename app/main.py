@@ -2397,7 +2397,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "inspecionar links/botões/campos e clicar ou passar o mouse pelo índice retornado, preencher campos, selecionar opções, pressionar teclas, rolar a página para cima/baixo, ler texto, "
                 "tirar screenshots, gerenciar abas e navegar para trás/à frente. "
                 "Para descobrir APIs de um site, inicie a captura antes de navegar com action=network_start; depois da exploração finalize com action=network_stop. "
-                "A captura retorna um HAR 1.2 limitado a metadados: método, endpoint, parâmetros com valores sensíveis redigidos, status e tipo de conteúdo; nunca contém cabeçalhos, cookies ou corpos. "
+                "A captura retorna um HAR 1.2 limitado a metadados: método, endpoint, parâmetros com valores sensíveis redigidos, status e tipo de conteúdo; nunca contém cabeçalhos, cookies ou corpos. Ao executar network_stop, a ADA-M recebe também análise agrupada de endpoints, um esqueleto OpenAPI 3.1 e um cliente Python de referência; explique que schemas de corpos não foram observados e nunca execute o cliente gerado automaticamente. "
                 "Exemplos: {\"tool\":\"browser\",\"args\":{\"action\":\"network_start\"}}; "
                 "{\"tool\":\"browser\",\"args\":{\"action\":\"open\",\"url\":\"https://example.com\"}}; "
                 "{\"tool\":\"browser\",\"args\":{\"action\":\"inspect\"}}; "
