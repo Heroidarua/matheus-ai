@@ -41,7 +41,7 @@ if state_path.exists():
             except ProcessLookupError: state_path.unlink(missing_ok=True)
             else:
                 if old.get("owner_key") != owner_key:
-                    raise SystemExit("O slot único de preview está sendo usado por outra sessão. Encerre o preview ativo antes de iniciar outro.")
+                    raise SystemExit("Preview ocupado por outra sessão.")
                 try: os.killpg(pid, signal.SIGTERM)
                 except ProcessLookupError: pass
                 state_path.unlink(missing_ok=True)
@@ -59,7 +59,7 @@ if package_path.exists():
         raise SystemExit("package.json não possui um script dev.")
     deps = {**(package.get("dependencies") or {}), **(package.get("devDependencies") or {})}
     if not (root / "node_modules").exists():
-        raise SystemExit("Dependências não instaladas. Peça à ADA-M para executar npm install no projeto e tente novamente.")
+        raise SystemExit("Dependências ausentes: execute npm install.")
     if "next" in deps:
         command = ["npm", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "4173"]
         framework = "Next.js"
@@ -73,7 +73,7 @@ elif (root / "index.html").exists():
     command = ["python3", "-m", "http.server", "4173", "--bind", "127.0.0.1"]
     framework = "HTML estático"
 else:
-    raise SystemExit("Não encontrei package.json com script dev nem index.html na raiz do projeto.")
+    raise SystemExit("Projeto sem script dev nem index.html.")
 for _ in range(20):
     try:
         with socket.create_connection(("127.0.0.1", 4173), timeout=0.2): time.sleep(0.2)
@@ -104,7 +104,7 @@ if not ready:
     except ProcessLookupError: pass
     state_path.unlink(missing_ok=True)
     tail = (root / ".ada-preview.log").read_text(errors="replace")[-2500:]
-    raise SystemExit("O servidor não ficou pronto em 10 segundos: " + tail)
+    raise SystemExit("Servidor não iniciou: " + tail)
 print(json.dumps({"ok": True, "framework": framework, "port": 4173, "pid": proc.pid}))
 """
 
