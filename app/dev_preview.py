@@ -140,8 +140,8 @@ async def start_project_preview(project_id: str, request: Request) -> dict:
         raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
     owner_key = _preview_owner_key(_owner(request))
     command = (
-        f"python3 -c {shlex.quote(_START_SCRIPT)} "
-        f"{shlex.quote(project['workspace_path'])} {shlex.quote(owner_key)} {shlex.quote(project_id)}"
+        f"python3 - {shlex.quote(project['workspace_path'])} {shlex.quote(owner_key)} {shlex.quote(project_id)} "
+        f"<<'ADA_PREVIEW_PY'\\n{_START_SCRIPT}\\nADA_PREVIEW_PY"
     )
     result = await _run(command)
     try:
