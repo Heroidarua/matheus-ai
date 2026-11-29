@@ -25,3 +25,19 @@
 .ada-dev-mode-toggle{display:block;margin:7px 0 0 auto;padding:7px 11px;background:transparent;color:#ffaaaa;border:1px solid #743838;border-radius:18px;font-size:11px}
 .ada-dev-mode-toggle[hidden]{display:none}
 @media(max-width:520px){.ada-dev-dialog{width:calc(100vw - 16px);max-height:92vh;border-radius:16px}.ada-dev-head{padding:17px}.ada-dev-section,.ada-dev-create{padding-left:16px;padding-right:16px}.ada-dev-footer{padding:0 16px 14px}}
+
+/* Preview ao vivo do ADA-M Dev Agent */
+.ada-dev-preview-launch{display:block;margin:7px 0 0 auto;padding:7px 12px;background:#2b1719;color:#ffb8b8;border:1px solid #8d3e43;border-radius:18px;font-size:11px}
+.ada-dev-preview-launch[hidden]{display:none}
+.ada-dev-preview-panel{position:fixed;z-index:1200;right:14px;top:76px;width:min(900px,68vw);height:min(760px,calc(100vh - 100px));display:flex;flex-direction:column;overflow:hidden;border:1px solid #74383d;border-radius:16px;background:#171719;color:#f5f5f5;box-shadow:0 22px 80px #000b}
+.ada-dev-preview-panel[hidden]{display:none}
+.ada-preview-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;background:#222225;border-bottom:1px solid #39393e}
+.ada-preview-heading{display:flex;align-items:center;gap:8px;min-width:0}.ada-preview-heading strong{font-size:10px;letter-spacing:.1em}.ada-preview-heading small{font-size:10px;color:#aaa;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ada-preview-live-dot{width:8px;height:8px;border-radius:50%;background:#e34b55;box-shadow:0 0 12px #e34b55}
+.ada-preview-actions{display:flex;align-items:center;gap:5px}.ada-preview-actions button{padding:6px 8px;background:#303035;color:#ddd;border:1px solid #48484e;border-radius:7px;font-size:10px}.ada-preview-actions button.active{background:#632a30;border-color:#a94c55;color:#fff}
+.ada-preview-stage{position:relative;display:flex;align-items:stretch;justify-content:center;flex:1;min-height:0;overflow:auto;background:#f4f4f4}
+#ada-preview-frame{width:100%;height:100%;min-height:300px;border:0;background:#fff;transition:width .2s}
+#ada-preview-frame.mobile{width:390px;max-width:100%;box-shadow:0 0 22px #0003}
+.ada-preview-loading{position:absolute;inset:0;display:grid;place-items:center;padding:24px;color:#777;text-align:center;font-size:13px;pointer-events:none}.ada-preview-loading[hidden]{display:none}
+.ada-preview-footer{display:flex;align-items:center;gap:8px;padding:9px 12px;background:#222225;border-top:1px solid #39393e}.ada-preview-footer button{padding:7px 12px;background:linear-gradient(135deg,#b52f35,#ef5555);color:white;border:0;border-radius:8px;font-size:11px;font-weight:700}.ada-preview-footer button.secondary{background:#39393e}.ada-preview-footer button:disabled{opacity:.45}.ada-preview-footer span{margin-left:auto;color:#999;font-size:9px}
+@media(max-width:700px){.ada-dev-preview-panel{top:auto;bottom:76px;left:8px;right:8px;width:auto;height:min(68vh,650px);border-radius:13px}.ada-preview-toolbar{align-items:flex-start}.ada-preview-heading{flex-wrap:wrap}.ada-preview-heading small{width:100%}.ada-preview-actions{gap:3px}.ada-preview-actions button{padding:6px}.ada-preview-footer span{font-size:8px}}
