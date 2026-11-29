@@ -60,6 +60,7 @@ from app.long_term_memory import (
     storage_status as long_term_memory_storage_status,
 )
 from app.live_voice import router as live_voice_router
+from app.api_reverse_engineer import analyze_har, generate_python_client
 
 # Rate limiting: 10 requests por minuto por IP
 from collections import defaultdict
@@ -1930,6 +1931,12 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
         result = response.json()
         if not isinstance(result, dict):
             return {"ok": False, "error": "O serviço Chromium retornou um formato JSON inesperado."}
+        if action == "network_stop" and result.get("ok") and isinstance(result.get("har"), dict):
+            analysis = analyze_har(result["har"])
+            result["api_analysis"] = analysis
+            result["openapi"] = analysis["openapi"]
+            result["python_client"] = generate_python_client(analysis)
+            result["client_execution"] = "not_executed"
         if action == "screenshot" and result.get("image_base64"):
             result = {
                 "ok": bool(result.get("ok")),
