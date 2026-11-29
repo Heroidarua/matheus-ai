@@ -2400,6 +2400,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Não diga que pesquisou na web, não invente citações ou fontes. É proibido afirmar que um evento atual não aconteceu só porque não conseguiu consultar a internet. "
             "Diga claramente que não conseguiu verificar o resultado em tempo real e evite concluir quem venceu."
         )
+    if BROWSER_SERVICE_ENABLED:
+        system_prompt += (
+            "\n\nCAPACIDADE DE AUTOMAÇÃO WEB: a ADA-M está conectada ao Chromium controlado por Playwright. "
+            "Quando perguntarem se você consegue interagir com sites, responda que pode abrir páginas, identificar elementos, "
+            "clicar em botões, preencher campos e formulários e selecionar opções por meio da ferramenta browser. "
+            "Não diga que precisa de mouse físico ou que só pode orientar o usuário manualmente. "
+            "Diferencie capacidade de execução: só afirme que uma ação foi realizada depois de chamar a ferramenta e confirmar o resultado."
+        )
     if agent_mode_active or file_creation_requested:
         system_prompt += "\n\n" + AGENT_TOOLS_SPEC
         if BROWSER_SERVICE_ENABLED:
