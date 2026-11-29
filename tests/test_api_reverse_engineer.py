@@ -25,7 +25,9 @@ def test_analyze_har_groups_dynamic_ids_and_observed_query_names():
     assert endpoint["query_parameters"] == ["limit", "api_key"]
     assert "private" not in endpoint["sample_url"]
     assert report["openapi"]["openapi"] == "3.1.0"
-    assert report["openapi"]["paths"]["/v1/users/{id}"]["get"]["x-ada-request-body-schema-observed"] is False
+    operation = report["openapi"]["paths"]["/v1/users/{id}"]["get"]
+    assert operation["x-ada-request-body-schema-observed"] is False
+    assert {"name": "id", "in": "path", "required": True, "schema": {"type": "string"}} in operation["parameters"]
 
 
 def test_analyze_har_preserves_observed_http_scheme():
@@ -56,6 +58,6 @@ def test_generate_client_is_inert_and_contains_no_captured_credentials():
     ]))
     client = generate_python_client(report)
     assert "class ObservedAPIClient" in client
-    assert "def get_v1_items" in client
+    assert "def get_v1_items_1" in client
     assert "secret" not in client
     assert "urlopen" in client
