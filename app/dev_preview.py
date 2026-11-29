@@ -183,6 +183,15 @@ async def _proxy_preview(project_id: str, path: str, request: Request) -> Respon
         key: value for key, value in request.headers.items()
         if key.lower() in {"accept", "content-type", "range", "if-none-match", "if-modified-since"}
     }
+    if request.method == "OPTIONS":
+        return Response(status_code=204, headers={
+            "access-control-allow-origin": "null",
+            "access-control-allow-credentials": "true",
+            "access-control-allow-methods": "GET,HEAD,POST,PUT,PATCH,DELETE,OPTIONS",
+            "access-control-allow-headers": "content-type,authorization,x-requested-with",
+            "access-control-max-age": "600",
+            "vary": "Origin",
+        })
     try:
         async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:
             upstream = await client.request(request.method, url, headers=headers, content=body)
@@ -209,6 +218,8 @@ async def _proxy_preview(project_id: str, path: str, request: Request) -> Respon
         script = script.replace('from "/', f'from "{prefix}/').replace('import "/', f'import "{prefix}/')
         script = script.replace('import("/', f'import("{prefix}/').replace('fetch("/', f'fetch("{prefix}/')
         content = script.encode("utf-8")
+    if request.headers.get("origin") == "null":
+        response_headers.update({"access-control-allow-origin": "null", "access-control-allow-credentials": "true", "vary": "Origin"})
     if upstream.status_code in (301, 302, 303, 307, 308) and "location" in upstream.headers:
         location = upstream.headers["location"]
         if location.startswith("/"):
