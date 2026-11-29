@@ -274,6 +274,46 @@ async def create_dev_project(data: ProjectCreate, request: Request) -> dict[str,
     }
 
 
+@router.delete("/projects/{project_id}")
+async def delete_dev_project(project_id: str, request: Request) -> dict[str, Any]:
+    """Delete one owned project and its isolated workspace permanently."""
+    _same_origin(request)
+    owner = _owner(request)
+    project = _get_project(owner, project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+
+    # Never trust a workspace path supplied by a database row for recursive deletion.
+    expected_path = _project_path(owner, project_id)
+    if project.get("workspace_path") != expected_path:
+        raise HTTPException(status_code=409, detail="O caminho do workspace não corresponde ao projeto.")
+
+    await _run(f"rm -rf -- {shlex.quote(expected_path)}")
+
+    conn = _db()
+    if conn is None:
+        _MEMORY[owner] = [x for x in _MEMORY.get(owner, []) if x.get("id") != project_id]
+        return {"deleted": True, "project_id": project_id, "storage": "memory"}
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    "DELETE FROM ada_m_dev_projects WHERE owner_id=%s AND id=%s",
+                    (owner, project_id)
+                )
+                if cur.rowcount != 1:
+                    raise HTTPException(status_code=404, detail="Projeto não encontrado.")
+        return {"deleted": True, "project_id": project_id, "storage": "postgres"}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        print(f"Dev Agent project deletion failed ({type(exc).__name__})")
+        raise HTTPException(status_code=503, detail="Workspace removido, mas não foi possível atualizar o cadastro do projeto. Atualize a lista ou tente novamente.")
+    finally:
+        conn.close()
+
+
 @router.get("/projects/{project_id}/status")
 async def dev_project_status(project_id: str, request: Request) -> dict[str, Any]:
     project = _get_project(_owner(request), project_id)
