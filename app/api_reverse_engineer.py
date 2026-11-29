@@ -181,7 +181,7 @@ class ObservedAPIClient:
     def request(self, method, path, *, params=None, json_body=None, headers=None, base_url=None):
         if not path.startswith("/") or "://" in path:
             raise ValueError("path must be a relative API path")
-        query = urlencode(params or {}, doseq=True)
+        query = urlencode(params or {{}}, doseq=True)
         url = (base_url or self.base_url).rstrip("/") + path + (("?" + query) if query else "")
         request_headers = {{"Accept": "application/json"}}
         request_headers.update(headers or {{}})
