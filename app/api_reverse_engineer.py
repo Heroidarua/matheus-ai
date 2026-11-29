@@ -5,12 +5,8 @@ import json
 import re
 from collections import defaultdict
 from typing import Any
-from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
-SENSITIVE_KEY = re.compile(
-    r"(?:token|key|auth|password|passwd|secret|session|csrf|signature|^sig$|jwt|access|refresh|code)",
-    re.IGNORECASE,
-)
 UUID_SEGMENT = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$", re.I)
 HEX_SEGMENT = re.compile(r"^[0-9a-f]{24,}$", re.I)
 MAX_HAR_ENTRIES = 40
@@ -26,8 +22,6 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
         parsed = urlsplit(value)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None
-        if parsed.username or parsed.password:
-            return None
         host = parsed.hostname.lower()
         if parsed.port:
             host = f"{host}:{parsed.port}"
@@ -40,21 +34,66 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
             path_parts.append(segment[:100])
         path = "/" + "/".join(path_parts) if path_parts else "/"
         query_names = []
-        safe_pairs = []
         for key, value in parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100):
-            safe_key = key[:120]
-            safe_value = "[REDACTED]" if SENSITIVE_KEY.search(safe_key) else value[:120]
-            safe_pairs.append((safe_key, safe_value))
-            if safe_key not in query_names:
-                query_names.append(safe_key)
-        safe_url = urlunsplit((parsed.scheme, host, path, urlencode(safe_pairs[:MAX_QUERY_PARAMETERS]), ""))
-        return parsed.scheme, host, path, safe_url[:1024], query_names[:MAX_QUERY_PARAMETERS]
+            if key[:120] not in query_names:
+                query_names.append(key[:120])
+        return parsed.scheme, host, path, value[:1024], query_names[:MAX_QUERY_PARAMETERS]
     except (TypeError, ValueError):
         return None
 
 
+def _infer_schema(value: Any, depth: int = 0) -> dict[str, Any]:
+    """Infer a conservative JSON Schema from an observed sample."""
+    if depth >= 8:
+        return {}
+    if value is None:
+        return {"type": "null"}
+    if isinstance(value, bool):
+        return {"type": "boolean"}
+    if isinstance(value, int):
+        return {"type": "integer"}
+    if isinstance(value, float):
+        return {"type": "number"}
+    if isinstance(value, str):
+        return {"type": "string"}
+    if isinstance(value, list):
+        schema: dict[str, Any] = {"type": "array"}
+        if value:
+            schema["items"] = _infer_schema(value[0], depth + 1)
+        return schema
+    if isinstance(value, dict):
+        properties = {}
+        for key, item in list(value.items())[:100]:
+            properties[str(key)[:120]] = _infer_schema(item, depth + 1)
+        return {"type": "object", "properties": properties, "required": list(properties)}
+    return {}
+
+
+def _observed_body_schema(body: Any, mime: str) -> dict[str, Any] | None:
+    if not isinstance(body, dict) or not isinstance(body.get("text"), str):
+        return None
+    if body.get("encoding") == "base64" or body.get("_adaTruncated"):
+        return None
+    raw = body["text"][:65536]
+    if not raw:
+        return None
+    if "json" in mime.lower():
+        try:
+            return _infer_schema(json.loads(raw))
+        except (ValueError, TypeError):
+            return None
+    if "x-www-form-urlencoded" in mime.lower():
+        try:
+            return _infer_schema(dict(parse_qsl(raw, keep_blank_values=True, max_num_fields=100)))
+        except ValueError:
+            return None
+    if mime.lower().startswith("text/") or "xml" in mime.lower():
+        return {"type": "string"}
+    return None
+
+
 def analyze_har(har: Any) -> dict[str, Any]:
-    """Group observed HAR entries into endpoint patterns without inventing schemas."""
+    """Group endpoints and infer request/response schemas from captured HAR bodies."""
     if not isinstance(har, dict):
         return {"endpoints": [], "openapi": {"openapi": "3.1.0", "info": {"title": "Observed API", "version": "0.1.0"}, "paths": {}}, "warnings": ["HAR ausente ou inválido."]}
     log = har.get("log") if isinstance(har.get("log"), dict) else {}
@@ -70,12 +109,13 @@ def analyze_har(har: Any) -> dict[str, Any]:
         parsed = _safe_url(request.get("url"))
         if not parsed or not re.fullmatch(r"[A-Z]+", method):
             continue
-        scheme, host, path, safe_url, query_names = parsed
+        scheme, host, path, sample_url, query_names = parsed
         key = (scheme, host, method, path)
         item = groups.setdefault(key, {
-            "scheme": scheme, "host": host, "method": method, "path": path, "sample_url": safe_url,
+            "scheme": scheme, "host": host, "method": method, "path": path, "sample_url": sample_url,
             "query_parameters": [], "status_codes": [], "mime_types": [],
-            "resource_types": [], "calls": 0,
+            "resource_types": [], "calls": 0, "request_body_schemas": [],
+            "response_body_schemas": {},
         })
         item["calls"] += 1
         for name in query_names:
@@ -84,9 +124,19 @@ def analyze_har(har: Any) -> dict[str, Any]:
         status = response.get("status")
         if isinstance(status, int) and 100 <= status <= 599 and status not in item["status_codes"]:
             item["status_codes"].append(status)
-        mime = response.get("content", {}).get("mimeType") if isinstance(response.get("content"), dict) else None
-        if isinstance(mime, str) and mime and mime not in item["mime_types"]:
+        request_post = request.get("postData") if isinstance(request.get("postData"), dict) else {}
+        request_mime = str(request_post.get("mimeType") or "")
+        request_schema = _observed_body_schema(request_post, request_mime)
+        if request_schema and request_schema not in item["request_body_schemas"]:
+            item["request_body_schemas"].append(request_schema)
+        response_content = response.get("content") if isinstance(response.get("content"), dict) else {}
+        mime = str(response_content.get("mimeType") or "")
+        if mime and mime not in item["mime_types"]:
             item["mime_types"].append(mime[:120])
+        response_schema = _observed_body_schema(response_content, mime)
+        if response_schema:
+            response_key = f"{status or 'default'}:{mime or 'application/octet-stream'}"
+            item["response_body_schemas"][response_key] = response_schema
         resource_type = entry.get("_resourceType")
         if isinstance(resource_type, str) and resource_type and resource_type not in item["resource_types"]:
             item["resource_types"].append(resource_type[:24])
@@ -95,8 +145,6 @@ def analyze_har(har: Any) -> dict[str, Any]:
         warnings.append(f"A captura foi limitada aos primeiros {MAX_HAR_ENTRIES} eventos.")
     if not endpoints:
         warnings.append("Nenhum endpoint HTTP(S) válido foi encontrado na captura.")
-    if endpoints:
-        warnings.append("Corpos e cabeçalhos não foram capturados; schemas de request/response não podem ser inferidos.")
     servers = []
     for endpoint in endpoints:
         server = endpoint["scheme"] + "://" + endpoint["host"]
@@ -105,6 +153,17 @@ def analyze_har(har: Any) -> dict[str, Any]:
     openapi_paths: dict[str, Any] = {}
     for endpoint in endpoints:
         path_item = openapi_paths.setdefault(endpoint["path"], {})
+        responses = {}
+        for status in (endpoint["status_codes"] or [200]):
+            response_item: dict[str, Any] = {"description": "Observed response"}
+            matching = [
+                (key.split(":", 1)[1], schema)
+                for key, schema in endpoint["response_body_schemas"].items()
+                if key.startswith(f"{status}:")
+            ]
+            if matching:
+                response_item["content"] = {mime: {"schema": schema} for mime, schema in matching}
+            responses[str(status)] = response_item
         operation: dict[str, Any] = {
             "operationId": _operation_id(endpoint["method"], endpoint["path"]),
             "summary": f"{endpoint['method']} {endpoint['path']}",
@@ -115,18 +174,20 @@ def analyze_har(har: Any) -> dict[str, Any]:
                 {"name": name, "in": "query", "required": False, "schema": {"type": "string"}}
                 for name in endpoint["query_parameters"]
             ],
-            "responses": {
-                str(status): {"description": "Observed response"}
-                for status in (endpoint["status_codes"] or [200])
-            },
+            "responses": responses,
             "x-ada-observed-calls": endpoint["calls"],
             "x-ada-observed-content-types": endpoint["mime_types"],
-            "x-ada-request-body-schema-observed": False,
+            "x-ada-request-body-schema-observed": bool(endpoint["request_body_schemas"]),
         }
+        if endpoint["request_body_schemas"]:
+            operation["requestBody"] = {
+                "required": False,
+                "content": {"application/json": {"schema": endpoint["request_body_schemas"][0]}},
+            }
         path_item[endpoint["method"].lower()] = operation
     openapi = {
         "openapi": "3.1.0",
-        "info": {"title": "API observada pela ADA-M", "version": "0.1.0", "description": "Esqueleto inferido apenas de metadados HAR; valide schemas antes de uso."},
+        "info": {"title": "API observada pela ADA-M", "version": "0.1.0", "description": "Schemas inferidos a partir de corpos observados no HAR; valide antes de uso."},
         "servers": [{"url": value} for value in servers],
         "paths": openapi_paths,
     }
@@ -163,8 +224,8 @@ def generate_python_client(analysis: Any) -> str:
             f"        return self.request({verb!r}, path, params=params, json_body=json_body, headers=headers, base_url={base_url!r})\n"
         )
     method_block = "\n".join(methods) if methods else "    pass\n"
-    return f'''"""Generated by ADA-M from redacted HAR metadata.
-Review endpoint paths and schemas before use. No credentials are embedded.
+    return f'''"""Generated by ADA-M from captured HAR traffic.
+Review endpoint paths, schemas and credentials before use.
 This file is scaffolding only and is not executed automatically.
 """
 import json
