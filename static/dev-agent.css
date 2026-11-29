@@ -44,3 +44,10 @@
 .ada-dev-project-close{display:inline-grid;float:right;place-items:center;width:29px;height:29px;margin:7px 0 0 6px;padding:0;background:transparent;color:#ffaaaa;border:1px solid #743838;border-radius:50%;font-size:21px;line-height:1;cursor:pointer}
 .ada-dev-project-close:hover{background:#482326;border-color:#d65b63;color:#fff}
 .ada-dev-project-close[hidden]{display:none}.ada-dev-mode-toggle{display:inline-block;float:right;margin-left:0}
+
+/* Ações individuais na lista de projetos */
+.ada-dev-project-row{display:flex;align-items:stretch;gap:6px;min-width:0}
+.ada-dev-project-row .ada-dev-project{flex:1;min-width:0}
+.ada-dev-project-delete{flex:0 0 38px;display:grid;place-items:center;border:1px solid #65343a;border-radius:10px;background:#29191b;color:#ffaaaa;font-size:15px;cursor:pointer}
+.ada-dev-project-delete:hover{background:#572329;border-color:#d65b63;color:#fff}
+.ada-dev-project-delete:disabled{opacity:.5;cursor:wait}
