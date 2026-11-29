@@ -55,18 +55,46 @@
       return;
     }
     list.innerHTML = state.projects.map(project =>
-      '<button type="button" class="ada-dev-project ' + (state.selected?.id === project.id ? 'selected' : '') +
-      '" data-project-id="' + escapeHtml(project.id) + '">' +
-      '<span class="ada-dev-project-icon">⌘</span><span class="ada-dev-project-copy"><strong>' +
-      escapeHtml(project.name) + '</strong><small>' + escapeHtml(project.description || project.slug) +
-      '</small></span><span class="ada-dev-check">' + (state.selected?.id === project.id ? '✓' : '') +
-      '</span></button>'
+      '<div class="ada-dev-project-row">' +
+        '<button type="button" class="ada-dev-project ' + (state.selected?.id === project.id ? 'selected' : '') +
+        '" data-project-id="' + escapeHtml(project.id) + '">' +
+        '<span class="ada-dev-project-icon">⌘</span><span class="ada-dev-project-copy"><strong>' +
+        escapeHtml(project.name) + '</strong><small>' + escapeHtml(project.description || project.slug) +
+        '</small></span><span class="ada-dev-check">' + (state.selected?.id === project.id ? '✓' : '') +
+        '</span></button>' +
+        '<button type="button" class="ada-dev-project-delete" data-delete-project-id="' + escapeHtml(project.id) +
+        '" aria-label="Excluir projeto ' + escapeHtml(project.name) + '" title="Excluir projeto e todos os seus arquivos">🗑</button>' +
+      '</div>'
     ).join('');
     list.querySelectorAll('[data-project-id]').forEach(button => button.addEventListener('click', () => {
       state.selected = state.projects.find(project => project.id === button.dataset.projectId) || null;
       renderProjects();
     }));
+    list.querySelectorAll('[data-delete-project-id]').forEach(button => button.addEventListener('click', () => {
+      deleteProject(button.dataset.deleteProjectId, button);
+    }));
     byId('ada-dev-activate').disabled = !state.selected;
+  }
+  async function deleteProject(projectId, button) {
+    const project = state.projects.find(item => item.id === projectId);
+    if (!project) return;
+    const confirmed = window.confirm(
+      'Excluir permanentemente "' + project.name + '"?\n\nTodos os arquivos e pastas desse projeto serão apagados da VPS. Esta ação não pode ser desfeita.'
+    );
+    if (!confirmed) return;
+    button.disabled = true;
+    button.textContent = '…';
+    try {
+      await request(API + '/projects/' + encodeURIComponent(projectId), { method: 'DELETE' });
+      if (window.__adaDevAgentProjectContext?.id === projectId) deactivate();
+      if (state.selected?.id === projectId) state.selected = null;
+      await refresh();
+      byId('ada-dev-status').textContent = 'Projeto e arquivos excluídos permanentemente.';
+    } catch (error) {
+      byId('ada-dev-status').textContent = error.message;
+      button.disabled = false;
+      button.textContent = '🗑';
+    }
   }
   async function refresh() {
     byId('ada-dev-status').textContent = 'Verificando serviços…';
