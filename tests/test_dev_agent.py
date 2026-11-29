@@ -63,7 +63,7 @@ def test_dev_agent_context_is_resolved_from_the_current_session(monkeypatch):
     context = build_dev_agent_project_context(request, project_id)
     assert "Projeto ativo: Meu site" in context
     assert "/home/ada-runner/workspace/ada-m-dev/owner/" + project_id in context
-    assert "Todos os comandos de terminal" in context
+    assert "O terminal é iniciado automaticamente na raiz desse workspace" in context
 
 
 def test_dev_agent_context_rejects_project_from_another_session(monkeypatch):
@@ -76,4 +76,23 @@ def test_dev_agent_context_rejects_project_from_another_session(monkeypatch):
     request = SimpleNamespace(session={"companion_id": "different-session-owner"})
     with pytest.raises(HTTPException) as exc:
         build_dev_agent_project_context(request, "a" * 32)
+    assert exc.value.status_code == 404
+
+
+
+def test_dev_agent_workspace_helper_resolves_only_the_current_session_project(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    import app.dev_agent as dev_agent
+
+    project_id = "c" * 32
+    expected = "/home/ada-runner/workspace/ada-m-dev/" + "d" * 24 + "/" + project_id
+    monkeypatch.setattr(dev_agent, "_get_project", lambda owner, requested_id: {
+        "id": project_id, "workspace_path": expected
+    } if owner == "session-owner" and requested_id == project_id else None)
+    request = SimpleNamespace(session={"companion_id": "session-owner"})
+
+    assert dev_agent.get_dev_agent_project_workspace(request, project_id) == expected
+    with pytest.raises(HTTPException) as exc:
+        dev_agent.get_dev_agent_project_workspace(request, "e" * 32)
     assert exc.value.status_code == 404

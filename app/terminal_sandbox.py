@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
+import shlex
 from typing import Any
 
 import httpx
@@ -17,6 +19,21 @@ MAX_COMMAND_CHARS = 4000
 MAX_OUTPUT_CHARS = 100000
 COMMAND_TIMEOUT_SECONDS = 45
 WORKSPACE = "/home/ada-runner/workspace"
+_DEV_PROJECT_ROOT = f"{WORKSPACE}/ada-m-dev"
+_DEV_PROJECT_PATH_RE = re.compile(
+    rf"^{re.escape(_DEV_PROJECT_ROOT)}/[a-f0-9]{{24}}/[a-f0-9]{{32}}$"
+)
+
+
+def _dev_project_workspace(session: dict[str, Any]) -> str | None:
+    """Accept only a server-resolved, session-owned Dev Agent project path."""
+    candidate = session.get("_ada_dev_workspace") if isinstance(session, dict) else None
+    if candidate is None:
+        return None
+    if not isinstance(candidate, str) or not _DEV_PROJECT_PATH_RE.fullmatch(candidate):
+        raise ValueError("Workspace do projeto desenvolvedor inválido.")
+    return candidate
+
 
 NETWORK_ALLOWED_DOMAINS = (
     "github.com", "codeload.github.com", "*.githubusercontent.com",
@@ -287,6 +304,18 @@ async def run_terminal_command(session: dict[str, Any], command: Any, on_event=N
                 "'ada-admin install-tools'."
             ),
         }
+    try:
+        project_workspace = _dev_project_workspace(session)
+    except ValueError as exc:
+        return {"ok": False, "error": str(exc)}
+    if project_workspace:
+        scoped_command = f"cd -- {shlex.quote(project_workspace)} && {clean_command}"
+        if len(scoped_command) > MAX_COMMAND_CHARS:
+            return {
+                "ok": False,
+                "error": "Comando excede o limite após aplicar o diretório do projeto ativo.",
+            }
+        clean_command = scoped_command
     if not is_terminal_configured():
         return {
             "ok": False,
@@ -295,4 +324,8 @@ async def run_terminal_command(session: dict[str, Any], command: Any, on_event=N
                 "e ADA_EXECUTOR_TOKEN no arquivo /opt/ada-m/.env."
             ),
         }
-    return await _run_on_vps(clean_command, on_event=on_event)
+    result = await _run_on_vps(clean_command, on_event=on_event)
+    if project_workspace:
+        result["workspace"] = project_workspace
+        result["project_workspace"] = True
+    return result

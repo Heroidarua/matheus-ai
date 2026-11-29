@@ -244,3 +244,50 @@ async def test_vps_admin_rejects_unlisted_operation_without_network_call(monkeyp
 
     assert result["ok"] is False
     assert "não autorizada" in result["error"].lower()
+
+
+
+@pytest.mark.asyncio
+async def test_dev_agent_terminal_starts_in_the_authenticated_project_workspace(monkeypatch):
+    workspace = "/home/ada-runner/workspace/ada-m-dev/" + "a" * 24 + "/" + "b" * 32
+    captured = {}
+
+    async def fake_run(command, on_event=None):
+        captured["command"] = command
+        return {"ok": True, "exit_code": 0, "stdout": workspace + "\\n", "stderr": ""}
+
+    monkeypatch.setattr(terminal_sandbox, "_run_on_vps", fake_run)
+    monkeypatch.setattr(terminal_sandbox, "is_terminal_configured", lambda: True)
+    result = await terminal_sandbox.run_terminal_command(
+        {"_ada_dev_workspace": workspace}, "pwd"
+    )
+
+    assert captured["command"] == f"cd -- {workspace} && pwd"
+    assert result["workspace"] == workspace
+    assert result["project_workspace"] is True
+    assert result["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_dev_agent_terminal_rejects_workspace_outside_project_root(monkeypatch):
+    async def unexpected_run(*args, **kwargs):
+        raise AssertionError("invalid project paths must not reach the executor")
+
+    monkeypatch.setattr(terminal_sandbox, "_run_on_vps", unexpected_run)
+    result = await terminal_sandbox.run_terminal_command(
+        {"_ada_dev_workspace": "/home/ada-runner/workspace"}, "pwd"
+    )
+
+    assert result["ok"] is False
+    assert "workspace" in result["error"].lower()
+
+
+@pytest.mark.asyncio
+async def test_dev_agent_terminal_rejects_command_that_exceeds_executor_limit_after_scoping():
+    workspace = "/home/ada-runner/workspace/ada-m-dev/" + "a" * 24 + "/" + "b" * 32
+    result = await terminal_sandbox.run_terminal_command(
+        {"_ada_dev_workspace": workspace}, "echo " + "x" * 3950
+    )
+
+    assert result["ok"] is False
+    assert "limite" in result["error"].lower()
