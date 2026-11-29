@@ -61,3 +61,4 @@ def test_generate_client_is_inert_and_contains_no_captured_credentials():
     assert "def get_v1_items_1" in client
     assert "secret" not in client
     assert "urlopen" in client
+    compile(client, "generated_api_client.py", "exec")
