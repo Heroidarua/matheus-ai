@@ -47,3 +47,24 @@ def test_preview_process_binds_only_to_loopback_and_is_detached():
     assert '4173' in preview._START_SCRIPT
     assert 'killpg' in preview._START_SCRIPT
     assert 'node_modules' in preview._START_SCRIPT
+
+@pytest.mark.asyncio
+async def test_preview_token_is_bound_to_project_and_owner(monkeypatch):
+    project_id = 'c' * 32
+    owner = 'preview-owner-session'
+    token = 'opaque-preview-token'
+    monkeypatch.setattr(preview, '_get_project', lambda current_owner, requested_id: {
+        'id': project_id, 'workspace_path': '/home/ada-runner/workspace/ada-m-dev/work/' + project_id
+    } if current_owner == owner and requested_id == project_id else None)
+    state = {'owner_key': preview._preview_owner_key(owner), 'project_id': project_id, 'pid': 1234}
+    async def fake_run(command):
+        return {'ok': True, 'stdout': json.dumps(state)}
+    monkeypatch.setattr(preview, '_run', fake_run)
+    preview._PREVIEW_TOKENS[token] = (owner, project_id, 9999999999)
+    project, actual = await preview._state_for_token(token, project_id)
+    assert project['id'] == project_id
+    assert actual['pid'] == 1234
+    with pytest.raises(HTTPException) as exc:
+        await preview._state_for_token(token, 'd' * 32)
+    assert exc.value.status_code == 404
+    preview._PREVIEW_TOKENS.pop(token, None)
