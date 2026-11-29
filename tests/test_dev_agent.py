@@ -63,7 +63,7 @@ def test_dev_agent_context_is_resolved_from_the_current_session(monkeypatch):
     context = build_dev_agent_project_context(request, project_id)
     assert "Projeto ativo: Meu site" in context
     assert "/home/ada-runner/workspace/ada-m-dev/owner/" + project_id in context
-    assert "Todos os comandos de terminal" in context
+    assert "O terminal é iniciado automaticamente na raiz desse workspace" in context
 
 
 def test_dev_agent_context_rejects_project_from_another_session(monkeypatch):
