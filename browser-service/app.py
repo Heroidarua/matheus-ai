@@ -46,6 +46,7 @@ class BrowserSession:
     last_used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     network_capture_enabled: bool = False
+    network_capture_bytes: int = 0
     network_events: list[dict[str, Any]] = field(default_factory=list)
     network_request_index: dict[int, dict[str, Any]] = field(default_factory=dict)
 
@@ -68,6 +69,7 @@ class BrowserAction(BaseModel):
     index: int | None = Field(default=None, ge=0, le=79)
     full_page: bool = False
     delta_y: int = Field(default=700, ge=-3000, le=3000)
+    capture_mode: str = Field(default="full", pattern="^full$")
 
 
 def build_scroll_evidence(requested_delta_y: int, before: float, after: float, visible_text: str) -> dict[str, Any]:
@@ -223,7 +225,7 @@ async def create_session(session_id: str) -> BrowserSession:
         session = BrowserSession(context=context, pages=[page])
         context.on("request", lambda request: record_network_request(session, request))
         context.on("requestfinished", lambda request: asyncio.create_task(record_network_response(session, request)))
-        context.on("requestfailed", lambda request: session.network_request_index.pop(id(request), None))
+        context.on("requestfailed", lambda request: asyncio.create_task(record_network_response(session, request)))
         context.on("page", lambda new_page: asyncio.create_task(_track_new_page(session, new_page)))
         sessions[session_id] = session
         return session
@@ -390,16 +392,17 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             if payload.action == "network_start":
                 session.network_events.clear()
                 session.network_request_index.clear()
+                session.network_capture_bytes = 0
                 session.network_capture_enabled = True
-                return {"ok": True, "capturing": True, "max_events": MAX_NETWORK_EVENTS, "redaction": "headers, cookies and bodies are never captured; sensitive query values are redacted"}
+                return {"ok": True, "capturing": True, "capture_mode": payload.capture_mode, "max_events": MAX_NETWORK_EVENTS, "max_capture_bytes": 8 * 1024 * 1024, "captured_fields": ["full_url", "query_parameters", "request_headers", "request_cookies", "request_body", "response_headers", "response_cookies", "response_body"]}
             if payload.action == "network_status":
-                return {"ok": True, "capturing": session.network_capture_enabled, "events": len(session.network_events), "max_events": MAX_NETWORK_EVENTS}
+                return {"ok": True, "capturing": session.network_capture_enabled, "events": len(session.network_events), "max_events": MAX_NETWORK_EVENTS, "captured_bytes": session.network_capture_bytes, "capture_mode": "full"}
             if payload.action == "network_stop":
                 session.network_capture_enabled = False
                 await page.wait_for_timeout(100)
                 har = build_network_har(session.network_events)
                 endpoints = list(dict.fromkeys(f"{entry['request']['method']} {entry['request']['url']}" for entry in har["log"]["entries"]))
-                return {"ok": True, "capturing": False, "events": len(har["log"]["entries"]), "endpoints": endpoints[:80], "har": har}
+                return {"ok": True, "capturing": False, "events": len(har["log"]["entries"]), "captured_bytes": session.network_capture_bytes, "capture_mode": "full", "endpoints": endpoints[:80], "har": har}
             if payload.action == "open":
                 if not payload.url or not await is_public_url(payload.url):
                     raise HTTPException(status_code=400, detail="Informe uma URL HTTP(S) pública válida.")

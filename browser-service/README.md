@@ -43,6 +43,8 @@ Cada sessão recebe contexto Chromium isolado, uma aba por padrão e expiração
 - A ADA-M deve pedir confirmação antes de ações externas irreversíveis (compras, pagamentos, envio/publicação, exclusão ou mudanças de conta).
 
 
-## Captura segura de tráfego de API
+## Captura completa de tráfego de API
 
-O serviço oferece as ações autenticadas `network_start`, `network_status` e `network_stop` na rota `/v1/action`. A captura é limitada a 60 eventos por sessão e gera um HAR 1.2 com metadados de navegação e chamadas `fetch`/`xhr`/document. Por segurança, não armazena cabeçalhos, cookies, corpos de requisição/resposta ou credenciais; valores de parâmetros de URL com nomes sensíveis (token, key, auth, password, secret, session, csrf, signature, JWT, access, refresh e code) são redigidos. A captura permanece apenas na memória da sessão e é reiniciada com `network_start`.
+O serviço oferece as ações autenticadas `network_start`, `network_status` e `network_stop` na rota `/v1/action`. O modo `full` é o padrão e gera HAR 1.2 com URL e query integrais, cabeçalhos HTTP, cookies, corpos de requisição/resposta, status e redirecionamentos para chamadas `fetch`/`xhr`/document.
+
+A captura é temporária e fica na memória da sessão. Limites operacionais: 40 eventos, 8 MiB de payload total por sessão e 512 KiB por corpo individual; conteúdos maiores são marcados como truncados. Fechar a sessão ou reiniciar o serviço descarta os dados. O HAR completo pode conter tokens, cookies, credenciais e dados pessoais.

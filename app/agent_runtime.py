@@ -628,6 +628,7 @@ REGRAS OBRIGATÓRIAS DE SEGURANÇA PARA TESTES:
 Você pode executar ferramentas respondendo APENAS com um objeto JSON válido, sem texto antes/depois:
 {"tool":"web_search","args":{"query":"termo de busca","limit":8}}
 {"tool":"web_fetch","args":{"url":"https://exemplo.com"}}
+{"tool":"browser","args":{"action":"network_start","capture_mode":"full"}}
 {"tool":"browser","args":{"action":"open","url":"https://exemplo.com"}}
 {"tool":"calculate","args":{"expression":"(125 * 4) / 2"}}
 {"tool":"terminal","args":{"command":"pwd && ls -la"}}
