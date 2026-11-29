@@ -5,7 +5,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-MAX_NETWORK_EVENTS = 120
+MAX_NETWORK_EVENTS = 60
 SENSITIVE_QUERY_KEY = re.compile(r"(?:token|key|auth|password|passwd|secret|session|csrf|signature|^sig$|jwt|access|refresh|code)", re.IGNORECASE)
 
 def sanitize_network_url(value: str) -> tuple[str, list[dict[str, str]]]:
@@ -52,7 +52,7 @@ async def record_network_response(session: Any, request: Any) -> None:
             event["status"] = int(response.status)
             headers = await response.all_headers()
             event["mimeType"] = str(headers.get("content-type", "")).split(";", 1)[0][:120]
-            event["redirectURL"] = str(headers.get("location", ""))[:2048]
+            event["redirectURL"] = sanitize_network_url(str(headers.get("location", "")))[0] if headers.get("location") else ""
     except Exception:
         pass
     finally:
