@@ -6,6 +6,7 @@ import pytest
 
 
 MODULE_PATH = Path(__file__).resolve().parents[1] / "app.py"
+sys.path.insert(0, str(MODULE_PATH.parent))
 SPEC = importlib.util.spec_from_file_location("ada_browser_service_app", MODULE_PATH)
 service = importlib.util.module_from_spec(SPEC)
 assert SPEC and SPEC.loader
