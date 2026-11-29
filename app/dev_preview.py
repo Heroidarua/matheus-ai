@@ -265,6 +265,11 @@ async def _proxy_preview(project_id: str, token: str, path: str, request: Reques
     return Response(content=content, status_code=upstream.status_code, headers=response_headers)
 
 
+@router.api_route("/projects/{project_id}/preview/{token}/", methods=["GET", "HEAD"])
+async def preview_root_slash(project_id: str, token: str, request: Request) -> Response:
+    return await _proxy_preview(project_id, token, "", request)
+
+
 @router.api_route("/projects/{project_id}/preview/{token}", methods=["GET", "HEAD"])
 async def preview_root(project_id: str, token: str, request: Request) -> Response:
     return await _proxy_preview(project_id, token, "", request)
