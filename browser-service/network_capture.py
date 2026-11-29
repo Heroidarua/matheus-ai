@@ -17,13 +17,16 @@ def sanitize_network_url(value: str) -> tuple[str, list[dict[str, str]]]:
             safe_value = "[REDACTED]" if SENSITIVE_QUERY_KEY.search(key) else item_value[:200]
             query_items.append({"name": key[:120], "value": safe_value})
             safe_pairs.append((key, safe_value))
-        safe_url = parsed._replace(netloc=parsed.hostname or "", query=urlencode(safe_pairs, doseq=True), fragment="").geturl()
+        host = parsed.hostname or ""
+        if parsed.port is not None:
+            host = f"{host}:{parsed.port}"
+        safe_url = parsed._replace(netloc=host, query=urlencode(safe_pairs, doseq=True), fragment="").geturl()
         return safe_url[:2048], query_items[:40]
     except (TypeError, ValueError):
         return "<invalid-url>", []
 
 
-def record_network_request(session: BrowserSession, request: Any) -> None:
+def record_network_request(session: Any, request: Any) -> None:
     """Record endpoint metadata only; never retain headers, cookies, or request bodies."""
     if not session.network_capture_enabled or len(session.network_events) >= MAX_NETWORK_EVENTS:
         return
@@ -38,7 +41,7 @@ def record_network_request(session: BrowserSession, request: Any) -> None:
     session.network_request_index[id(request)] = event
 
 
-async def record_network_response(session: BrowserSession, request: Any) -> None:
+async def record_network_response(session: Any, request: Any) -> None:
     """Attach response status and content type to a previously recorded request."""
     event = session.network_request_index.get(id(request))
     if event is None:
