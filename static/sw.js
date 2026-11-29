@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ada-m-pwa-v12-red-plus';
+const CACHE_NAME = 'ada-m-pwa-v13-red-plus';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',
