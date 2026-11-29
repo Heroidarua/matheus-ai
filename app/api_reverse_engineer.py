@@ -48,7 +48,7 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
             if safe_key not in query_names:
                 query_names.append(safe_key)
         safe_url = urlunsplit((parsed.scheme, host, path, urlencode(safe_pairs[:MAX_QUERY_PARAMETERS]), ""))
-        return host, path, safe_url[:1024], query_names[:MAX_QUERY_PARAMETERS]
+        return parsed.scheme, host, path, safe_url[:1024], query_names[:MAX_QUERY_PARAMETERS]
     except (TypeError, ValueError):
         return None
 
@@ -70,10 +70,10 @@ def analyze_har(har: Any) -> dict[str, Any]:
         parsed = _safe_url(request.get("url"))
         if not parsed or not re.fullmatch(r"[A-Z]+", method):
             continue
-        host, path, safe_url, query_names = parsed
+        scheme, host, path, safe_url, query_names = parsed
         key = (host, method, path)
         item = groups.setdefault(key, {
-            "host": host, "method": method, "path": path, "sample_url": safe_url,
+            "scheme": scheme, "host": host, "method": method, "path": path, "sample_url": safe_url,
             "query_parameters": [], "status_codes": [], "mime_types": [],
             "resource_types": [], "calls": 0,
         })
@@ -99,7 +99,7 @@ def analyze_har(har: Any) -> dict[str, Any]:
         warnings.append("Corpos e cabeçalhos não foram capturados; schemas de request/response não podem ser inferidos.")
     servers = []
     for endpoint in endpoints:
-        server = "https://" + endpoint["host"]
+        server = endpoint["scheme"] + "://" + endpoint["host"]
         if server not in servers:
             servers.append(server)
     openapi_paths: dict[str, Any] = {}
@@ -140,8 +140,8 @@ def generate_python_client(analysis: Any) -> str:
     """Generate inert stdlib client scaffolding; never executes or embeds credentials."""
     endpoints = analysis.get("endpoints", []) if isinstance(analysis, dict) else []
     endpoints = endpoints[:20] if isinstance(endpoints, list) else []
-    hosts = sorted({str(item.get("host")) for item in endpoints if isinstance(item, dict) and item.get("host")})
-    default_base = "https://" + hosts[0] if hosts else "https://api.example.com"
+    hosts = sorted({(str(item.get("scheme") or "https"), str(item.get("host"))) for item in endpoints if isinstance(item, dict) and item.get("host")})
+    default_base = (hosts[0][0] + "://" + hosts[0][1]) if hosts else "https://api.example.com"
     methods = []
     for index, endpoint in enumerate(endpoints, 1):
         if not isinstance(endpoint, dict):
