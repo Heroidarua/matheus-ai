@@ -152,12 +152,12 @@ async def security_headers_middleware(request: Request, call_next):
         def add_nonce(match: re.Match[bytes]) -> bytes:
             tag = match.group(1)
             attributes = match.group(2) or b""
-            if re.search(rb"\\bnonce\\s*=", attributes, re.IGNORECASE):
+            if re.search(rb"\bnonce\s*=", attributes, re.IGNORECASE):
                 return match.group(0)
             return b"<" + tag + attributes + b' nonce="' + nonce_bytes + b'">'
 
         body = re.sub(
-            rb"<(script|style)(\\s[^>]*)?>",
+            rb"<(script|style)(\s[^>]*)?>",
             add_nonce,
             body,
             flags=re.IGNORECASE,
