@@ -10,7 +10,7 @@ import httpx
 from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import Response
 
-from app.dev_agent import _get_project, _owner, _owner_folder, _run
+from app.dev_agent import _get_project, _owner, _owner_folder, _run, _same_origin
 
 router = APIRouter(prefix="/api/dev-agent", tags=["ADA-M Dev Preview"])
 _PREVIEW_STATE = "/home/ada-runner/workspace/.ada-m-preview.json"
@@ -125,6 +125,7 @@ async def _state_for(request: Request, project_id: str) -> tuple[dict, dict]:
 
 @router.post("/projects/{project_id}/preview/start")
 async def start_project_preview(project_id: str, request: Request) -> dict:
+    _same_origin(request)
     project = _get_project(_owner(request), project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
@@ -143,6 +144,7 @@ async def start_project_preview(project_id: str, request: Request) -> dict:
 
 @router.post("/projects/{project_id}/preview/stop")
 async def stop_project_preview(project_id: str, request: Request) -> dict:
+    _same_origin(request)
     project = _get_project(_owner(request), project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
