@@ -1,0 +1,248 @@
+"""Authenticated, single-slot live preview for ADA-M development workspaces."""
+from __future__ import annotations
+
+import asyncio
+import json
+import shlex
+from urllib.parse import quote
+
+import httpx
+from fastapi import APIRouter, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import Response
+
+from app.dev_agent import _get_project, _owner, _owner_folder, _run
+
+router = APIRouter(prefix="/api/dev-agent", tags=["ADA-M Dev Preview"])
+_PREVIEW_STATE = "/home/ada-runner/workspace/.ada-m-preview.json"
+_PREVIEW_PORT = 4173
+
+# Runs only inside the selected project workspace. One preview at a time keeps
+# memory/CPU use predictable on the 2 GB VPS.
+_START_SCRIPT = r"""
+import json, os, signal, subprocess, sys, time
+from pathlib import Path
+root, owner_key, project_id = sys.argv[1:4]
+root = Path(root).resolve()
+allowed = Path("/home/ada-runner/workspace/ada-m-dev").resolve()
+if allowed not in root.parents:
+    raise SystemExit("workspace inválido")
+state_path = Path("/home/ada-runner/workspace/.ada-m-preview.json")
+if state_path.exists():
+    try:
+        old = json.loads(state_path.read_text())
+        pid = int(old.get("pid", 0))
+        if pid > 1:
+            try: os.killpg(pid, signal.SIGTERM)
+            except ProcessLookupError: pass
+    except Exception:
+        pass
+    state_path.unlink(missing_ok=True)
+package_path = root / "package.json"
+if package_path.exists():
+    package = json.loads(package_path.read_text())
+    scripts = package.get("scripts") or {}
+    if not scripts.get("dev"):
+        raise SystemExit("package.json não possui um script dev.")
+    deps = {**(package.get("dependencies") or {}), **(package.get("devDependencies") or {})}
+    if not (root / "node_modules").exists():
+        raise SystemExit("Dependências não instaladas. Peça à ADA-M para executar npm install no projeto e tente novamente.")
+    if "next" in deps:
+        command = ["npm", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "4173"]
+        framework = "Next.js"
+    elif "vite" in deps or "astro" in deps or "@sveltejs/kit" in deps:
+        command = ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4173"]
+        framework = "Vite/Astro/SvelteKit"
+    else:
+        command = ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4173"]
+        framework = "Node dev server"
+elif (root / "index.html").exists():
+    command = ["python3", "-m", "http.server", "4173", "--bind", "127.0.0.1"]
+    framework = "HTML estático"
+else:
+    raise SystemExit("Não encontrei package.json com script dev nem index.html na raiz do projeto.")
+log = open(root / ".ada-preview.log", "ab", buffering=0)
+env = os.environ.copy()
+env.update({"HOST": "127.0.0.1", "PORT": "4173", "BROWSER": "none"})
+proc = subprocess.Popen(command, cwd=str(root), stdin=subprocess.DEVNULL,
+                        stdout=log, stderr=subprocess.STDOUT, env=env,
+                        start_new_session=True, close_fds=True)
+state = {"pid": proc.pid, "owner_key": owner_key, "project_id": project_id,
+         "root": str(root), "framework": framework, "port": 4173, "started_at": int(time.time())}
+state_path.write_text(json.dumps(state))
+time.sleep(1.2)
+if proc.poll() is not None:
+    state_path.unlink(missing_ok=True)
+    tail = (root / ".ada-preview.log").read_text(errors="replace")[-2500:]
+    raise SystemExit("O servidor encerrou ao iniciar: " + tail)
+print(json.dumps({"ok": True, "framework": framework, "port": 4173, "pid": proc.pid}))
+"""
+
+_STOP_SCRIPT = r"""
+import json, os, signal, sys
+state_path = "/home/ada-runner/workspace/.ada-m-preview.json"
+owner_key, project_id = sys.argv[1:3]
+try: state = json.load(open(state_path))
+except Exception: state = {}
+if state.get("owner_key") != owner_key or state.get("project_id") != project_id:
+    print(json.dumps({"stopped": False, "reason": "not_owner"})); raise SystemExit(0)
+pid = int(state.get("pid", 0))
+if pid > 1:
+    try: os.killpg(pid, signal.SIGTERM)
+    except ProcessLookupError: pass
+os.unlink(state_path)
+print(json.dumps({"stopped": True}))
+"""
+
+
+def _preview_owner_key(owner: str) -> str:
+    return _owner_folder(owner)
+
+
+async def _state_for(request: Request, project_id: str) -> tuple[dict, dict]:
+    project = _get_project(_owner(request), project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
+    result = await _run(f"test -f {_PREVIEW_STATE} && cat {_PREVIEW_STATE} || echo '{{}}'")
+    try:
+        state = json.loads(str(result.get("stdout") or "{}").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        state = {}
+    if state.get("owner_key") != _preview_owner_key(_owner(request)) or state.get("project_id") != project_id:
+        raise HTTPException(status_code=404, detail="Preview não está ativo para este projeto.")
+    return project, state
+
+
+@router.post("/projects/{project_id}/preview/start")
+async def start_project_preview(project_id: str, request: Request) -> dict:
+    project = _get_project(_owner(request), project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
+    owner_key = _preview_owner_key(_owner(request))
+    command = (
+        f"python3 -c {shlex.quote(_START_SCRIPT)} "
+        f"{shlex.quote(project['workspace_path'])} {shlex.quote(owner_key)} {shlex.quote(project_id)}"
+    )
+    result = await _run(command)
+    try:
+        payload = json.loads(str(result.get("stdout") or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise HTTPException(status_code=422, detail=str(result.get("stderr") or result.get("stdout") or "Não foi possível iniciar o preview.")[-2500:])
+    return {**payload, "preview_url": f"/api/dev-agent/projects/{project_id}/preview/"}
+
+
+@router.post("/projects/{project_id}/preview/stop")
+async def stop_project_preview(project_id: str, request: Request) -> dict:
+    project = _get_project(_owner(request), project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
+    command = (
+        f"python3 -c {shlex.quote(_STOP_SCRIPT)} "
+        f"{shlex.quote(_preview_owner_key(_owner(request)))} {shlex.quote(project_id)}"
+    )
+    result = await _run(command)
+    try:
+        return json.loads(str(result.get("stdout") or "").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        raise HTTPException(status_code=502, detail="Não foi possível encerrar o preview.")
+
+
+@router.get("/projects/{project_id}/preview/status")
+async def project_preview_status(project_id: str, request: Request) -> dict:
+    try:
+        _, state = await _state_for(request, project_id)
+        return {"running": True, "framework": state.get("framework"), "port": _PREVIEW_PORT}
+    except HTTPException as exc:
+        if exc.status_code == 404:
+            return {"running": False}
+        raise
+
+
+async def _proxy_preview(project_id: str, path: str, request: Request) -> Response:
+    await _state_for(request, project_id)
+    clean_path = quote(path, safe="/@:+-._~")
+    url = f"http://127.0.0.1:{_PREVIEW_PORT}/{clean_path}"
+    if request.url.query:
+        url += "?" + request.url.query
+    body = await request.body()
+    if len(body) > 2_000_000:
+        raise HTTPException(status_code=413, detail="Requisição de preview excede 2 MB.")
+    headers = {
+        key: value for key, value in request.headers.items()
+        if key.lower() in {"accept", "content-type", "range", "if-none-match", "if-modified-since"}
+    }
+    try:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(20.0, connect=3.0), follow_redirects=False) as client:
+            upstream = await client.request(request.method, url, headers=headers, content=body)
+    except httpx.HTTPError:
+        raise HTTPException(status_code=502, detail="O servidor de preview não está respondendo.")
+    response_headers = {}
+    for key in ("content-type", "cache-control", "etag", "last-modified", "accept-ranges"):
+        if key in upstream.headers:
+            response_headers[key] = upstream.headers[key]
+    content = upstream.content
+    content_type = upstream.headers.get("content-type", "")
+    prefix = f"/api/dev-agent/projects/{project_id}/preview"
+    if "text/html" in content_type:
+        html = content.decode("utf-8", errors="replace")
+        html = html.replace('href="/', f'href="{prefix}/').replace('src="/', f'src="{prefix}/')
+        html = html.replace('action="/', f'action="{prefix}/')
+        content = html.encode("utf-8")
+    elif "text/css" in content_type:
+        css = content.decode("utf-8", errors="replace")
+        css = css.replace('url(/', f'url({prefix}/').replace('@import "/', f'@import "{prefix}/')
+        content = css.encode("utf-8")
+    if upstream.status_code in (301, 302, 303, 307, 308) and "location" in upstream.headers:
+        location = upstream.headers["location"]
+        if location.startswith("/"):
+            response_headers["location"] = prefix + location
+        else:
+            response_headers["location"] = location
+    return Response(content=content, status_code=upstream.status_code, headers=response_headers)
+
+
+@router.api_route("/projects/{project_id}/preview", methods=["GET", "HEAD"])
+async def preview_root(project_id: str, request: Request) -> Response:
+    return await _proxy_preview(project_id, "", request)
+
+
+@router.api_route("/projects/{project_id}/preview/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def preview_path(project_id: str, path: str, request: Request) -> Response:
+    return await _proxy_preview(project_id, path, request)
+
+
+@router.websocket("/projects/{project_id}/preview/{path:path}")
+async def preview_websocket(project_id: str, path: str, websocket: WebSocket) -> None:
+    await _state_for(websocket, project_id)
+    try:
+        import websockets
+        upstream_url = f"ws://127.0.0.1:{_PREVIEW_PORT}/{quote(path, safe='/@:+-._~')}"
+        if websocket.url.query:
+            upstream_url += "?" + websocket.url.query
+        async with websockets.connect(upstream_url, open_timeout=5, max_size=2**20) as upstream:
+            await websocket.accept()
+            async def browser_to_preview():
+                while True:
+                    message = await websocket.receive()
+                    if message["type"] == "websocket.disconnect":
+                        return
+                    if message.get("text") is not None:
+                        await upstream.send(message["text"])
+                    elif message.get("bytes") is not None:
+                        await upstream.send(message["bytes"])
+            async def preview_to_browser():
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await websocket.send_bytes(message)
+                    else:
+                        await websocket.send_text(message)
+            tasks = [asyncio.create_task(browser_to_preview()), asyncio.create_task(preview_to_browser())]
+            done, pending = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in pending:
+                task.cancel()
+            for task in done:
+                task.result()
+    except (ImportError, OSError, RuntimeError, WebSocketDisconnect):
+        try:
+            await websocket.close(code=1011)
+        except RuntimeError:
+            pass
