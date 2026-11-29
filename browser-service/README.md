@@ -41,3 +41,8 @@ Cada sessão recebe contexto Chromium isolado, uma aba por padrão e expiração
 - O serviço é stateless no disco; cookies e logins não são persistidos entre reinicializações.
 - Não há acesso a arquivos locais, shell, extensões, pagamentos ou envio automático de formulários sensíveis.
 - A ADA-M deve pedir confirmação antes de ações externas irreversíveis (compras, pagamentos, envio/publicação, exclusão ou mudanças de conta).
+
+
+## Captura segura de tráfego de API
+
+O serviço oferece as ações autenticadas `network_start`, `network_status` e `network_stop` na rota `/v1/action`. A captura é limitada a 60 eventos por sessão e gera um HAR 1.2 com metadados de navegação e chamadas `fetch`/`xhr`/document. Por segurança, não armazena cabeçalhos, cookies, corpos de requisição/resposta ou credenciais; valores de parâmetros de URL com nomes sensíveis (token, key, auth, password, secret, session, csrf, signature, JWT, access, refresh e code) são redigidos. A captura permanece apenas na memória da sessão e é reiniciada com `network_start`.
