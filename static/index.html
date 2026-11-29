@@ -662,7 +662,8 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
     }
   </style>
 
-  <link rel="stylesheet" href="/static/dev-agent.css?v=ada-dev-agent-20261129">\n</head>
+  <link rel="stylesheet" href="/static/dev-agent.css?v=ada-dev-agent-20261129">
+</head>
 <body class="supreme-mode">
   <aside class="chat-sidebar" id="chat-sidebar" aria-label="Menu e histórico de conversas">
     <div class="sidebar-top">
@@ -839,9 +840,9 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
       if (!project) return original;
       const path = String(project.path || '');
       if (!path.startsWith('/home/ada-runner/workspace/ada-m-dev/')) return original;
-      return original + "\\n\\n[ADA-M DEV AGENT — CONTEXTO DE EXECUÇÃO]\\n" +
-        "Projeto ativo: " + String(project.name || 'Projeto') + ".\\n" +
-        "Workspace exclusivo: " + path + ".\\n" +
+      return original + "\n\n[ADA-M DEV AGENT — CONTEXTO DE EXECUÇÃO]\n" +
+        "Projeto ativo: " + String(project.name || 'Projeto') + ".\n" +
+        "Workspace exclusivo: " + path + ".\n" +
         "Você está no modo Desenvolvedor. Use o loop de ferramentas do agente e execute a tarefa de ponta a ponta. " +
         "Comece inspecionando o workspace e o estado do Git. Faça um plano curto, implemente o código, instale apenas dependências necessárias no workspace, execute testes e verificações, corrija falhas e revise o diff final. " +
         "TODOS os comandos de terminal devem começar com cd " + path + " && para permanecer no projeto. " +
@@ -2687,6 +2688,7 @@ const history = [];
 
   <script src="/static/github-integration.js?v=github-app-20261109"></script>
   <script src="/static/ada-live.js?v=live-session-recovery-20261125"></script>
-  <script src="/static/ada-neural-hologram.js?v=neural-hologram-20261125"></script>\n  <script src="/static/dev-agent.js?v=ada-dev-agent-20261129"></script>
+  <script src="/static/ada-neural-hologram.js?v=neural-hologram-20261125"></script>
+  <script src="/static/dev-agent.js?v=ada-dev-agent-20261129"></script>
 </body>
 </html>
