@@ -116,6 +116,17 @@ async def record_network_response(session: Any, request: Any) -> None:
     if event is None:
         return
     try:
+        try:
+            complete_request_headers = await request.all_headers()
+            event["requestHeaders"] = _headers(complete_request_headers)
+            event["requestCookies"] = _cookies(event["requestHeaders"])
+            request_content_type = str(complete_request_headers.get("content-type", ""))
+            request_body = getattr(request, "post_data_buffer", None)
+            if request_body and event["requestBody"] is None:
+                event["requestBody"] = _body(request_body, request_content_type, session)
+                event["requestBodySize"] = len(request_body)
+        except Exception:
+            pass
         response = await request.response()
         if response is not None:
             event["status"] = int(response.status)
