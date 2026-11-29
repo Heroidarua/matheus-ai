@@ -77,6 +77,6 @@ def test_preview_start_command_fits_vps_executor_limit():
     command = (
         f"python3 - {shlex.quote('/home/ada-runner/workspace/ada-m-dev/work/' + 'a' * 32)} "
         f"{shlex.quote('a' * 24)} {shlex.quote('a' * 32)} "
-        f"<<'ADA_PREVIEW_PY'\\n{preview._START_SCRIPT}\\nADA_PREVIEW_PY"
+        f"<<'ADA_PREVIEW_PY'\n{preview._START_SCRIPT}\nADA_PREVIEW_PY"
     )
     assert len(command) <= MAX_COMMAND_CHARS
