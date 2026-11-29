@@ -74,6 +74,7 @@ elif (root / "index.html").exists():
     framework = "HTML estático"
 else:
     raise SystemExit("Não encontrei package.json com script dev nem index.html na raiz do projeto.")
+command = ["timeout", "--signal=TERM", "7200s", *command]
 log = open(root / ".ada-preview.log", "ab", buffering=0)
 env = os.environ.copy()
 env.update({"HOST": "127.0.0.1", "PORT": "4173", "BROWSER": "none"})
