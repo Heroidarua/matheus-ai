@@ -19,7 +19,7 @@ import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -34,6 +34,8 @@ MAX_TABS = max(1, min(int(os.getenv("BROWSER_MAX_TABS", "1")), 4))
 SESSION_TTL = max(60, min(int(os.getenv("BROWSER_SESSION_TTL", "1800")), 86400))
 ACTION_TIMEOUT_MS = max(3000, min(int(os.getenv("BROWSER_ACTION_TIMEOUT_MS", "15000")), 30000))
 MAX_TEXT_CHARS = 12000
+MAX_NETWORK_EVENTS = 120
+SENSITIVE_QUERY_KEY = re.compile(r"(?:token|key|auth|password|passwd|secret|session|csrf|signature|^sig$|jwt|access|refresh|code)", re.IGNORECASE)
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 
 
@@ -44,6 +46,9 @@ class BrowserSession:
     active_page: int = 0
     last_used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    network_capture_enabled: bool = False
+    network_events: list[dict[str, Any]] = field(default_factory=list)
+    network_request_index: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
 sessions: dict[str, BrowserSession] = {}
@@ -217,6 +222,9 @@ async def create_session(session_id: str) -> BrowserSession:
         page = await context.new_page()
         page.set_default_timeout(ACTION_TIMEOUT_MS)
         session = BrowserSession(context=context, pages=[page])
+        context.on("request", lambda request: record_network_request(session, request))
+        context.on("requestfinished", lambda request: asyncio.create_task(record_network_response(session, request)))
+        context.on("requestfailed", lambda request: session.network_request_index.pop(id(request), None))
         context.on("page", lambda new_page: asyncio.create_task(_track_new_page(session, new_page)))
         sessions[session_id] = session
         return session
@@ -299,6 +307,67 @@ async def extract_page_content(page: Page) -> dict[str, Any]:
         };
     }""")
 
+def sanitize_network_url(value: str) -> tuple[str, list[dict[str, str]]]:
+    """Keep endpoint and query parameter names while redacting sensitive values."""
+    try:
+        parsed = urlsplit(value)
+        query_items, safe_pairs = [], []
+        for key, item_value in parse_qsl(parsed.query, keep_blank_values=True):
+            safe_value = "[REDACTED]" if SENSITIVE_QUERY_KEY.search(key) else item_value[:200]
+            query_items.append({"name": key[:120], "value": safe_value})
+            safe_pairs.append((key, safe_value))
+        safe_url = parsed._replace(netloc=parsed.hostname or "", query=urlencode(safe_pairs, doseq=True), fragment="").geturl()
+        return safe_url[:2048], query_items[:40]
+    except (TypeError, ValueError):
+        return "<invalid-url>", []
+
+
+def record_network_request(session: BrowserSession, request: Any) -> None:
+    """Record endpoint metadata only; never retain headers, cookies, or request bodies."""
+    if not session.network_capture_enabled or len(session.network_events) >= MAX_NETWORK_EVENTS:
+        return
+    if getattr(request, "resource_type", "") not in {"document", "xhr", "fetch"}:
+        return
+    safe_url, query_items = sanitize_network_url(str(getattr(request, "url", "")))
+    event = {"startedDateTime": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+             "method": str(getattr(request, "method", "GET"))[:16].upper(), "url": safe_url,
+             "queryString": query_items, "resourceType": str(getattr(request, "resource_type", ""))[:24],
+             "status": 0, "mimeType": "", "redirectURL": ""}
+    session.network_events.append(event)
+    session.network_request_index[id(request)] = event
+
+
+async def record_network_response(session: BrowserSession, request: Any) -> None:
+    """Attach response status and content type to a previously recorded request."""
+    event = session.network_request_index.get(id(request))
+    if event is None:
+        return
+    try:
+        response = await request.response()
+        if response is not None:
+            event["status"] = int(response.status)
+            headers = await response.all_headers()
+            event["mimeType"] = str(headers.get("content-type", "")).split(";", 1)[0][:120]
+            event["redirectURL"] = str(headers.get("location", ""))[:2048]
+    except Exception:
+        pass
+    finally:
+        session.network_request_index.pop(id(request), None)
+
+
+def build_network_har(events: list[dict[str, Any]]) -> dict[str, Any]:
+    """Build a bounded HAR 1.2 trace without credentials or payload bodies."""
+    entries = []
+    for event in events[:MAX_NETWORK_EVENTS]:
+        entries.append({"startedDateTime": event["startedDateTime"], "time": -1,
+          "request": {"method": event["method"], "url": event["url"], "httpVersion": "HTTP/1.1",
+            "cookies": [], "headers": [], "queryString": event["queryString"], "headersSize": -1, "bodySize": -1},
+          "response": {"status": event["status"], "statusText": "", "httpVersion": "HTTP/1.1",
+            "cookies": [], "headers": [], "content": {"size": -1, "mimeType": event["mimeType"]},
+            "redirectURL": event["redirectURL"], "headersSize": -1, "bodySize": -1},
+          "cache": {}, "timings": {"send": -1, "wait": -1, "receive": -1}, "_resourceType": event["resourceType"]})
+    return {"log": {"version": "1.2", "creator": {"name": "ADA-M Browser Service", "version": "1.0"}, "entries": entries}}
+
 def safe_log_url(value: str) -> str:
     """Keep query strings and fragments out of operational logs."""
     try:
@@ -349,7 +418,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
     logger.info("browser_action_received request_id=%s action=%s", request_id, payload.action)
     if not SESSION_ID_RE.fullmatch(payload.session_id):
         raise HTTPException(status_code=400, detail="Identificador de sessão inválido.")
-    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll"}
+    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
     if payload.action not in allowed:
         raise HTTPException(status_code=400, detail="Ação de navegador não permitida.")
 
@@ -380,6 +449,19 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             session.active_page = payload.tab
         page = session.pages[session.active_page]
         try:
+            if payload.action == "network_start":
+                session.network_events.clear()
+                session.network_request_index.clear()
+                session.network_capture_enabled = True
+                return {"ok": True, "capturing": True, "max_events": MAX_NETWORK_EVENTS, "redaction": "headers, cookies and bodies are never captured; sensitive query values are redacted"}
+            if payload.action == "network_status":
+                return {"ok": True, "capturing": session.network_capture_enabled, "events": len(session.network_events), "max_events": MAX_NETWORK_EVENTS}
+            if payload.action == "network_stop":
+                session.network_capture_enabled = False
+                await page.wait_for_timeout(100)
+                har = build_network_har(session.network_events)
+                endpoints = list(dict.fromkeys(f"{entry['request']['method']} {entry['request']['url']}" for entry in har["log"]["entries"]))
+                return {"ok": True, "capturing": False, "events": len(har["log"]["entries"]), "endpoints": endpoints[:80], "har": har}
             if payload.action == "open":
                 if not payload.url or not await is_public_url(payload.url):
                     raise HTTPException(status_code=400, detail="Informe uma URL HTTP(S) pública válida.")
