@@ -19,7 +19,8 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
     if not isinstance(value, str) or len(value) > 2048:
         return None
     try:
-        parsed = urlsplit(value)
+        raw_url = value
+        parsed = urlsplit(raw_url)
         if parsed.scheme not in {"http", "https"} or not parsed.hostname:
             return None
         host = parsed.hostname.lower()
@@ -34,10 +35,10 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
             path_parts.append(segment[:100])
         path = "/" + "/".join(path_parts) if path_parts else "/"
         query_names = []
-        for key, value in parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100):
+        for key, query_value in parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100):
             if key[:120] not in query_names:
                 query_names.append(key[:120])
-        return parsed.scheme, host, path, value[:1024], query_names[:MAX_QUERY_PARAMETERS]
+        return parsed.scheme, host, path, raw_url[:1024], query_names[:MAX_QUERY_PARAMETERS]
     except (TypeError, ValueError):
         return None
 
@@ -115,7 +116,7 @@ def analyze_har(har: Any) -> dict[str, Any]:
             "scheme": scheme, "host": host, "method": method, "path": path, "sample_url": sample_url,
             "query_parameters": [], "status_codes": [], "mime_types": [],
             "resource_types": [], "calls": 0, "request_body_schemas": [],
-            "response_body_schemas": {},
+            "request_body_mime": "application/json", "response_body_schemas": {},
         })
         item["calls"] += 1
         for name in query_names:
@@ -129,6 +130,7 @@ def analyze_har(har: Any) -> dict[str, Any]:
         request_schema = _observed_body_schema(request_post, request_mime)
         if request_schema and request_schema not in item["request_body_schemas"]:
             item["request_body_schemas"].append(request_schema)
+            item["request_body_mime"] = request_mime or "application/json"
         response_content = response.get("content") if isinstance(response.get("content"), dict) else {}
         mime = str(response_content.get("mimeType") or "")
         if mime and mime not in item["mime_types"]:
@@ -182,7 +184,7 @@ def analyze_har(har: Any) -> dict[str, Any]:
         if endpoint["request_body_schemas"]:
             operation["requestBody"] = {
                 "required": False,
-                "content": {"application/json": {"schema": endpoint["request_body_schemas"][0]}},
+                "content": {endpoint["request_body_mime"]: {"schema": endpoint["request_body_schemas"][0]}},
             }
         path_item[endpoint["method"].lower()] = operation
     openapi = {
