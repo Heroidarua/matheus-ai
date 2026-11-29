@@ -1,5 +1,6 @@
 from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
+import pytest
 from types import SimpleNamespace
 import asyncio
 
@@ -47,3 +48,27 @@ def test_build_har_contains_metadata_only_and_no_credentials_or_bodies():
     assert entry["request"]["cookies"] == []
     assert entry["request"]["bodySize"] == -1
     assert entry["response"]["content"]["mimeType"] == ""
+
+
+@pytest.mark.asyncio
+async def test_record_network_response_captures_status_and_redacts_redirect_location():
+    session = make_session()
+    request = SimpleNamespace(url="https://api.example.com/start", method="GET", resource_type="xhr")
+    network_capture.record_network_request(session, request)
+
+    class FakeResponse:
+        status = 302
+
+        async def all_headers(self):
+            return {"content-type": "application/json", "location": "https://example.com/login?access_token=private"}
+
+    class FakeRequest:
+        async def response(self):
+            return FakeResponse()
+
+    await network_capture.record_network_response(session, request)
+    event = session.network_events[0]
+    assert event["status"] == 302
+    assert event["mimeType"] == "application/json"
+    assert "private" not in event["redirectURL"]
+    assert id(request) not in session.network_request_index
