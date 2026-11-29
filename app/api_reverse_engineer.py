@@ -14,9 +14,9 @@ MAX_ANALYZED_ENDPOINTS = 30
 MAX_QUERY_PARAMETERS = 30
 
 
-def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
-    """Return safe host/path/url/query names; reject malformed or credential URLs."""
-    if not isinstance(value, str) or len(value) > 2048:
+def _safe_url(value: Any) -> tuple[str, str, str, str, list[str]] | None:
+    """Return host/path and full observed URL/query names."""
+    if not isinstance(value, str) or len(value) > 8192:
         return None
     try:
         raw_url = value
@@ -38,7 +38,7 @@ def _safe_url(value: Any) -> tuple[str, str, str, list[str]] | None:
         for key, query_value in parse_qsl(parsed.query, keep_blank_values=True, max_num_fields=100):
             if key[:120] not in query_names:
                 query_names.append(key[:120])
-        return parsed.scheme, host, path, raw_url[:1024], query_names[:MAX_QUERY_PARAMETERS]
+        return parsed.scheme, host, path, raw_url[:8192], query_names[:MAX_QUERY_PARAMETERS]
     except (TypeError, ValueError):
         return None
 
