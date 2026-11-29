@@ -75,7 +75,22 @@
       }
     }).catch(error => status(error.message, true));
   };
-  window.__adaDevAgentPreviewReload = () => { if (panel && !panel.hidden) setTimeout(reload, 700); };
+  window.__adaDevAgentPreviewReload = () => {
+    const id = projectId();
+    if (!id) return;
+    ensurePanel();
+    panel.hidden = false;
+    request(API + '/projects/' + encodeURIComponent(id) + '/preview/status').then(result => {
+      if (result.running && result.preview_url) {
+        byId('ada-preview-frame').src = result.preview_url + '?v=' + Date.now();
+        byId('ada-preview-loading').hidden = true;
+        byId('ada-preview-stop').disabled = false;
+        status('Online · ' + (result.framework || 'servidor local'));
+      } else {
+        start();
+      }
+    }).catch(error => status(error.message, true));
+  };
   function install() {
     const composer = document.querySelector('.composer-shell');
     if (composer && !document.getElementById('ada-dev-preview-launch')) {
