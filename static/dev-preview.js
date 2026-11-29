@@ -88,8 +88,16 @@
         const observer = new MutationObserver(() => { button.hidden = toggle.hidden; });
         observer.observe(toggle, { attributes: true, attributeFilter: ['hidden'] });
         button.hidden = toggle.hidden;
+        toggle.addEventListener('click', () => {
+          const id = projectId();
+          if (id) request(API + '/projects/' + encodeURIComponent(id) + '/preview/stop', { method: 'POST', body: '{}' }).catch(() => {});
+        }, true);
       }
     }
   }
+  window.addEventListener('pagehide', () => {
+    const id = projectId();
+    if (id && navigator.sendBeacon) navigator.sendBeacon(API + '/projects/' + encodeURIComponent(id) + '/preview/stop', new Blob(['{}'], { type: 'application/json' }));
+  });
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install); else install();
 })();
