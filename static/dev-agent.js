@@ -124,6 +124,7 @@
     byId('prompt').placeholder = 'Descreva o que a ADA-M deve desenvolver…';
     byId('ada-dev-agent-toggle').hidden = false;
     byId('ada-dev-agent-toggle').textContent = 'Desativar modo Desenvolvedor · ' + state.selected.name;
+    byId('ada-dev-agent-close-project').hidden = false;
     byId('ada-dev-agent-dialog').close();
     byId('prompt').focus();
   }
@@ -132,6 +133,9 @@
     if (typeof window.__adaSetDevAgentMode === 'function') window.__adaSetDevAgentMode(false);
     byId('prompt').placeholder = 'Escreva sua mensagem...';
     byId('ada-dev-agent-toggle').hidden = true;
+    byId('ada-dev-agent-close-project').hidden = true;
+    state.selected = null;
+    renderProjects();
   }
   function install() {
     ensureDialog();
@@ -158,6 +162,16 @@
       toggle.hidden = true;
       toggle.addEventListener('click', deactivate);
       composer.appendChild(toggle);
+      const closeProject = document.createElement('button');
+      closeProject.type = 'button';
+      closeProject.id = 'ada-dev-agent-close-project';
+      closeProject.className = 'ada-dev-project-close';
+      closeProject.textContent = '×';
+      closeProject.setAttribute('aria-label', 'Encerrar projeto atual');
+      closeProject.title = 'Encerrar projeto atual (não apaga os arquivos)';
+      closeProject.hidden = true;
+      closeProject.addEventListener('click', deactivate);
+      composer.appendChild(closeProject);
     }
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', install);
