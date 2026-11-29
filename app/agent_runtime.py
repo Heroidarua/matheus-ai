@@ -259,16 +259,29 @@ def is_browser_open_only_request(message: str) -> bool:
 
 
 def is_browser_task(message: str) -> bool:
-    """Recognize browser requests, including open-only commands."""
+    """Recognize practical web actions even when the user does not say 'browser'."""
     text = re.sub(r"\s+", " ", (message or "").strip().casefold())
     if not text:
         return False
     if is_browser_open_only_request(text):
         return True
-    browser_terms = r"(?:navegador|chromium|browser)"
-    action_terms = r"(?:acesse|acessar|abra|abrir|entre|entrar|visite|visitar|navegue|navegar|explore|explorar|descubra|descobrir|inspecione|inspecionar|analise|analisar|verifique|verificar|role|rolar|scroll)"
-    return bool(re.search(action_terms + r".{0,100}" + browser_terms, text) or
-                re.search(browser_terms + r".{0,100}" + action_terms, text))
+    # Perguntas conceituais não devem iniciar o navegador.
+    if re.match(r"^(?:como|o que|qual|quais|por que|porque|quando|onde|ser[aá] que)\b", text):
+        return False
+    action_terms = (
+        r"(?:acesse|acessar|abra|abrir|entre|entrar|visite|visitar|navegue|navegar|"
+        r"explore|explorar|descubra|descobrir|inspecione|inspecionar|analise|analisar|"
+        r"verifique|verificar|role|rolar|scroll|clique|clicar|click|preencha|preencher|"
+        r"digite|digitar|selecione|selecionar|envie|enviar)"
+    )
+    target_terms = (
+        r"(?:navegador|chromium|browser|site|website|p[aá]gina|internet|web|"
+        r"formul[aá]rio|link|url|endere[cç]o|bot[aã]o|campo|aba)"
+    )
+    # A ação e o alvo precisam aparecer na mesma solicitação; isso inclui
+    # "clique no botão", "preencha o formulário" e "acesse este link".
+    return bool(re.search(action_terms + r".{0,120}" + target_terms, text) or
+                re.search(target_terms + r".{0,120}" + action_terms, text))
 
 
 def required_browser_actions(message: str) -> tuple[str, ...]:
@@ -285,8 +298,10 @@ def required_browser_actions(message: str) -> tuple[str, ...]:
         actions.append("scroll")
     if re.search(r"\b(clique|clicar|click)\b", text):
         actions.append("click")
-    if re.search(r"\b(preencha|preencher|fill)\b", text):
+    if re.search(r"\b(preencha|preencher|fill|digite|digitar)\b", text):
         actions.append("fill")
+    if re.search(r"\b(selecione|selecionar)\b", text):
+        actions.append("select")
     return tuple(dict.fromkeys(actions))
 
 

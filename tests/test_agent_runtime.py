@@ -218,11 +218,21 @@ def test_detects_browser_intent_when_url_or_context_comes_first(message):
 @pytest.mark.parametrize("message", [
     "O que é um navegador?",
     "Como funciona o Chromium?",
-    "Acesse este link",
     "Pesquise vulnerabilidades conhecidas de navegadores",
 ])
-def test_browser_intent_requires_action_and_browser_reference(message):
+def test_browser_intent_does_not_match_conceptual_questions(message):
     assert not is_browser_task(message)
+
+
+@pytest.mark.parametrize("message", [
+    "Acesse este link",
+    "Clique no botão Entrar",
+    "Preencha o formulário de cadastro",
+    "Digite meu e-mail no campo do site",
+    "Selecione uma opção no formulário",
+])
+def test_browser_intent_recognizes_web_actions_without_saying_browser(message):
+    assert is_browser_task(message)
 
 
 @pytest.mark.parametrize("message", [
@@ -248,6 +258,16 @@ def test_open_browser_alone_is_a_browser_task_without_navigation(message):
     ("Abra https://example.com no Chromium, inspecione e clique no botão", ("open", "inspect", "click")),
 ])
 def test_required_browser_actions_follow_explicit_user_request(message, expected):
+    assert required_browser_actions(message) == expected
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("Preencha o formulário em https://example.com", ("open", "inspect", "fill")),
+    ("Clique no botão Entrar em https://example.com", ("open", "inspect", "click")),
+    ("Digite meu e-mail no campo do site https://example.com", ("open", "inspect", "fill")),
+    ("Selecione uma opção no formulário em https://example.com", ("open", "inspect", "select")),
+])
+def test_required_browser_actions_recognize_form_interactions_without_browser_word(message, expected):
     assert required_browser_actions(message) == expected
 
 
