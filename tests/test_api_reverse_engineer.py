@@ -28,6 +28,11 @@ def test_analyze_har_groups_dynamic_ids_and_observed_query_names():
     assert report["openapi"]["paths"]["/v1/users/{id}"]["get"]["x-ada-request-body-schema-observed"] is False
 
 
+def test_analyze_har_preserves_observed_http_scheme():
+    report = analyze_har(make_har([entry("GET", "http://api.example.com/v1/ping")]))
+    assert report["openapi"]["servers"] == [{"url": "http://api.example.com"}]
+
+
 def test_analyze_har_rejects_credentials_and_non_http_urls():
     report = analyze_har(make_har([
         entry("GET", "https://user:password@api.example.com/v1/items"),
