@@ -766,3 +766,28 @@ async def test_web_fetch_rejects_blocked_html_instead_of_returning_css(monkeypat
     assert result["blocked"] is True
     assert "bloqueio" in result["error"].lower()
     assert "@font-face" not in result["error"]
+
+
+
+def test_security_headers_are_present_on_application_responses():
+    response = client.get("/health")
+    assert response.status_code == 200
+    assert response.headers["x-frame-options"] == "DENY"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    policy = response.headers["content-security-policy"]
+    assert "default-src 'self'" in policy
+    assert "object-src 'none'" in policy
+    assert "frame-ancestors 'none'" in policy
+    assert "unsafe-eval" not in policy
+    assert "script-src-attr 'none'" in policy
+
+
+def test_html_inline_scripts_and_styles_receive_request_nonce():
+    response = client.get("/")
+    assert response.status_code == 200
+    policy = response.headers["content-security-policy"]
+    match = __import__("re").search(r"script-src 'self' 'nonce-([^']+)'", policy)
+    assert match is not None
+    nonce = match.group(1)
+    assert f'<script nonce="{nonce}">' in response.text
+    assert f'<style nonce="{nonce}">' in response.text

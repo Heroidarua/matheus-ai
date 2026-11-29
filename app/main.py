@@ -136,6 +136,67 @@ APP_STARTED_AT = time.time()
 DIAGNOSTICS = {"requests": 0, "successes": 0, "errors": 0, "searches": 0, "search_successes": 0, "last_error": None, "last_search_provider": None}
 
 app = FastAPI(title="ADA-M", version="0.3.0")
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    """Aplica cabeçalhos defensivos e autoriza scripts inline somente por nonce."""
+    nonce = secrets.token_urlsafe(18)
+    response = await call_next(request)
+
+    content_type = response.headers.get("content-type", "").lower()
+    if "text/html" in content_type:
+        body = b"".join([chunk async for chunk in response.body_iterator])
+        nonce_bytes = nonce.encode("ascii")
+
+        def add_nonce(match: re.Match[bytes]) -> bytes:
+            tag = match.group(1)
+            attributes = match.group(2) or b""
+            if re.search(rb"\\bnonce\\s*=", attributes, re.IGNORECASE):
+                return match.group(0)
+            return b"<" + tag + attributes + b' nonce="' + nonce_bytes + b'">'
+
+        body = re.sub(
+            rb"<(script|style)(\\s[^>]*)?>",
+            add_nonce,
+            body,
+            flags=re.IGNORECASE,
+        )
+        replacement = Response(
+            content=body,
+            status_code=response.status_code,
+            background=response.background,
+        )
+        # Preserva cookies e cabeçalhos repetidos, removendo metadados do corpo antigo.
+        replacement.raw_headers = [
+            (key, value)
+            for key, value in response.raw_headers
+            if key.lower() not in (b"content-length", b"content-encoding", b"transfer-encoding")
+        ]
+        replacement.raw_headers.append((b"content-length", str(len(body)).encode("ascii")))
+        response = replacement
+
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        f"script-src 'self' 'nonce-{nonce}'; "
+        "script-src-attr 'none'; "
+        f"style-src 'self' 'nonce-{nonce}' 'unsafe-inline' https://fonts.googleapis.com; "
+        "font-src 'self' data: https://fonts.gstatic.com; "
+        "img-src 'self' data: blob: https:; "
+        "connect-src 'self' https: wss: ws:; "
+        "media-src 'self' blob: data:; "
+        "frame-src 'self' blob:; "
+        "worker-src 'self' blob:; "
+        "manifest-src 'self'; "
+        "base-uri 'self'; "
+        "form-action 'self'; "
+        "frame-ancestors 'none'; "
+        "object-src 'none'"
+    )
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    return response
 app.include_router(live_voice_router)
 app.add_middleware(
     SessionMiddleware,
