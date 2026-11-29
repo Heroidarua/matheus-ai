@@ -19,7 +19,7 @@ _PREVIEW_PORT = 4173
 # Runs only inside the selected project workspace. One preview at a time keeps
 # memory/CPU use predictable on the 2 GB VPS.
 _START_SCRIPT = r"""
-import json, os, signal, subprocess, sys, time
+import fcntl, json, os, signal, subprocess, sys, time
 from pathlib import Path
 root, owner_key, project_id = sys.argv[1:4]
 root = Path(root).resolve()
@@ -27,16 +27,27 @@ allowed = Path("/home/ada-runner/workspace/ada-m-dev").resolve()
 if allowed not in root.parents:
     raise SystemExit("workspace inválido")
 state_path = Path("/home/ada-runner/workspace/.ada-m-preview.json")
+lock = open(str(state_path) + ".lock", "a+")
+fcntl.flock(lock, fcntl.LOCK_EX)
 if state_path.exists():
     try:
         old = json.loads(state_path.read_text())
         pid = int(old.get("pid", 0))
         if pid > 1:
-            try: os.killpg(pid, signal.SIGTERM)
-            except ProcessLookupError: pass
+            try: os.kill(pid, 0)
+            except ProcessLookupError: state_path.unlink(missing_ok=True)
+            else:
+                if old.get("owner_key") != owner_key:
+                    raise SystemExit("O slot único de preview está sendo usado por outra sessão. Encerre o preview ativo antes de iniciar outro.")
+                try: os.killpg(pid, signal.SIGTERM)
+                except ProcessLookupError: pass
+                state_path.unlink(missing_ok=True)
+        else:
+            state_path.unlink(missing_ok=True)
+    except SystemExit:
+        raise
     except Exception:
-        pass
-    state_path.unlink(missing_ok=True)
+        state_path.unlink(missing_ok=True)
 package_path = root / "package.json"
 if package_path.exists():
     package = json.loads(package_path.read_text())
@@ -191,6 +202,11 @@ async def _proxy_preview(project_id: str, path: str, request: Request) -> Respon
         css = content.decode("utf-8", errors="replace")
         css = css.replace('url(/', f'url({prefix}/').replace('@import "/', f'@import "{prefix}/')
         content = css.encode("utf-8")
+    elif "javascript" in content_type or "ecmascript" in content_type:
+        script = content.decode("utf-8", errors="replace")
+        script = script.replace('from "/', f'from "{prefix}/').replace('import "/', f'import "{prefix}/')
+        script = script.replace('import("/', f'import("{prefix}/').replace('fetch("/', f'fetch("{prefix}/')
+        content = script.encode("utf-8")
     if upstream.status_code in (301, 302, 303, 307, 308) and "location" in upstream.headers:
         location = upstream.headers["location"]
         if location.startswith("/"):
