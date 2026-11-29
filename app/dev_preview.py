@@ -19,7 +19,7 @@ _PREVIEW_PORT = 4173
 # Runs only inside the selected project workspace. One preview at a time keeps
 # memory/CPU use predictable on the 2 GB VPS.
 _START_SCRIPT = r"""
-import fcntl, json, os, signal, subprocess, sys, time
+import fcntl, json, os, signal, socket, subprocess, sys, time
 from pathlib import Path
 root, owner_key, project_id = sys.argv[1:4]
 root = Path(root).resolve()
@@ -80,11 +80,20 @@ proc = subprocess.Popen(command, cwd=str(root), stdin=subprocess.DEVNULL,
 state = {"pid": proc.pid, "owner_key": owner_key, "project_id": project_id,
          "root": str(root), "framework": framework, "port": 4173, "started_at": int(time.time())}
 state_path.write_text(json.dumps(state))
-time.sleep(1.2)
-if proc.poll() is not None:
+ready = False
+for _ in range(35):
+    if proc.poll() is not None: break
+    try:
+        with socket.create_connection(("127.0.0.1", 4173), timeout=0.2): ready = True
+        break
+    except OSError:
+        time.sleep(0.3)
+if not ready:
+    try: os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError: pass
     state_path.unlink(missing_ok=True)
     tail = (root / ".ada-preview.log").read_text(errors="replace")[-2500:]
-    raise SystemExit("O servidor encerrou ao iniciar: " + tail)
+    raise SystemExit("O servidor não ficou pronto em 10 segundos: " + tail)
 print(json.dumps({"ok": True, "framework": framework, "port": 4173, "pid": proc.pid}))
 """
 
