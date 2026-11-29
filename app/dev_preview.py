@@ -64,7 +64,7 @@ if package_path.exists():
         command = ["npm", "run", "dev", "--", "--hostname", "127.0.0.1", "--port", "4173"]
         framework = "Next.js"
     elif "vite" in deps or "astro" in deps or "@sveltejs/kit" in deps:
-        command = ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4173"]
+        command = ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4173", "--strictPort"]
         framework = "Vite/Astro/SvelteKit"
     else:
         command = ["npm", "run", "dev", "--", "--host", "127.0.0.1", "--port", "4173"]
@@ -74,6 +74,13 @@ elif (root / "index.html").exists():
     framework = "HTML estático"
 else:
     raise SystemExit("Não encontrei package.json com script dev nem index.html na raiz do projeto.")
+for _ in range(20):
+    try:
+        with socket.create_connection(("127.0.0.1", 4173), timeout=0.2): time.sleep(0.2)
+    except OSError:
+        break
+else:
+    raise SystemExit("A porta interna 4173 já está ocupada por um processo não gerenciado.")
 command = ["timeout", "--signal=TERM", "7200s", *command]
 log = open(root / ".ada-preview.log", "ab", buffering=0)
 env = os.environ.copy()
