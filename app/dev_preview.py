@@ -4,6 +4,8 @@ from __future__ import annotations
 import asyncio
 import json
 import shlex
+import secrets
+import time
 from urllib.parse import quote
 
 import httpx
@@ -15,6 +17,7 @@ from app.dev_agent import _get_project, _owner, _owner_folder, _run, _same_origi
 router = APIRouter(prefix="/api/dev-agent", tags=["ADA-M Dev Preview"])
 _PREVIEW_STATE = "/home/ada-runner/workspace/.ada-m-preview.json"
 _PREVIEW_PORT = 4173
+_PREVIEW_TOKENS: dict[str, tuple[str, str, float]] = {}
 
 # Runs only inside the selected project workspace. One preview at a time keeps
 # memory/CPU use predictable on the 2 GB VPS.
@@ -118,8 +121,8 @@ def _preview_owner_key(owner: str) -> str:
     return _owner_folder(owner)
 
 
-async def _state_for(request: Request, project_id: str) -> tuple[dict, dict]:
-    project = _get_project(_owner(request), project_id)
+async def _state_for_owner(owner: str, project_id: str) -> tuple[dict, dict]:
+    project = _get_project(owner, project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Projeto não encontrado nesta sessão.")
     result = await _run(f"test -f {_PREVIEW_STATE} && cat {_PREVIEW_STATE} || echo '{{}}'")
@@ -127,9 +130,24 @@ async def _state_for(request: Request, project_id: str) -> tuple[dict, dict]:
         state = json.loads(str(result.get("stdout") or "{}").strip().splitlines()[-1])
     except (ValueError, IndexError):
         state = {}
-    if state.get("owner_key") != _preview_owner_key(_owner(request)) or state.get("project_id") != project_id:
+    if state.get("owner_key") != _preview_owner_key(owner) or state.get("project_id") != project_id:
         raise HTTPException(status_code=404, detail="Preview não está ativo para este projeto.")
     return project, state
+
+
+async def _state_for(request: Request, project_id: str) -> tuple[dict, dict]:
+    return await _state_for_owner(_owner(request), project_id)
+
+
+async def _state_for_token(token: str, project_id: str) -> tuple[dict, dict]:
+    entry = _PREVIEW_TOKENS.get(token)
+    if not entry:
+        raise HTTPException(status_code=404, detail="Token de preview inválido ou expirado.")
+    owner, bound_project, expires_at = entry
+    if bound_project != project_id or expires_at < time.time():
+        _PREVIEW_TOKENS.pop(token, None)
+        raise HTTPException(status_code=404, detail="Token de preview inválido ou expirado.")
+    return await _state_for_owner(owner, project_id)
 
 
 @router.post("/projects/{project_id}/preview/start")
@@ -148,7 +166,9 @@ async def start_project_preview(project_id: str, request: Request) -> dict:
         payload = json.loads(str(result.get("stdout") or "").strip().splitlines()[-1])
     except (ValueError, IndexError):
         raise HTTPException(status_code=422, detail=str(result.get("stderr") or result.get("stdout") or "Não foi possível iniciar o preview.")[-2500:])
-    return {**payload, "preview_url": f"/api/dev-agent/projects/{project_id}/preview/"}
+    token = secrets.token_urlsafe(24)
+    _PREVIEW_TOKENS[token] = (_owner(request), project_id, time.time() + 7200)
+    return {**payload, "preview_url": f"/api/dev-agent/projects/{project_id}/preview/{token}/"}
 
 
 @router.post("/projects/{project_id}/preview/stop")
@@ -162,6 +182,9 @@ async def stop_project_preview(project_id: str, request: Request) -> dict:
         f"{shlex.quote(_preview_owner_key(_owner(request)))} {shlex.quote(project_id)}"
     )
     result = await _run(command)
+    for token, entry in list(_PREVIEW_TOKENS.items()):
+        if entry[0] == _owner(request) and entry[1] == project_id:
+            _PREVIEW_TOKENS.pop(token, None)
     try:
         return json.loads(str(result.get("stdout") or "").strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -172,15 +195,18 @@ async def stop_project_preview(project_id: str, request: Request) -> dict:
 async def project_preview_status(project_id: str, request: Request) -> dict:
     try:
         _, state = await _state_for(request, project_id)
-        return {"running": True, "framework": state.get("framework"), "port": _PREVIEW_PORT}
+        owner = _owner(request)
+        token = next((key for key, entry in _PREVIEW_TOKENS.items() if entry[0] == owner and entry[1] == project_id and entry[2] >= time.time()), None)
+        return {"running": bool(token), "framework": state.get("framework"), "port": _PREVIEW_PORT,
+                "preview_url": f"/api/dev-agent/projects/{project_id}/preview/{token}/" if token else None}
     except HTTPException as exc:
         if exc.status_code == 404:
             return {"running": False}
         raise
 
 
-async def _proxy_preview(project_id: str, path: str, request: Request) -> Response:
-    await _state_for(request, project_id)
+async def _proxy_preview(project_id: str, token: str, path: str, request: Request) -> Response:
+    await _state_for_token(token, project_id)
     clean_path = quote(path, safe="/@:+-._~")
     url = f"http://127.0.0.1:{_PREVIEW_PORT}/{clean_path}"
     if request.url.query:
@@ -212,7 +238,7 @@ async def _proxy_preview(project_id: str, path: str, request: Request) -> Respon
             response_headers[key] = upstream.headers[key]
     content = upstream.content
     content_type = upstream.headers.get("content-type", "")
-    prefix = f"/api/dev-agent/projects/{project_id}/preview"
+    prefix = f"/api/dev-agent/projects/{project_id}/preview/{token}"
     if "text/html" in content_type:
         html = content.decode("utf-8", errors="replace")
         html = html.replace('href="/', f'href="{prefix}/').replace('src="/', f'src="{prefix}/')
@@ -238,19 +264,19 @@ async def _proxy_preview(project_id: str, path: str, request: Request) -> Respon
     return Response(content=content, status_code=upstream.status_code, headers=response_headers)
 
 
-@router.api_route("/projects/{project_id}/preview", methods=["GET", "HEAD"])
-async def preview_root(project_id: str, request: Request) -> Response:
-    return await _proxy_preview(project_id, "", request)
+@router.api_route("/projects/{project_id}/preview/{token}", methods=["GET", "HEAD"])
+async def preview_root(project_id: str, token: str, request: Request) -> Response:
+    return await _proxy_preview(project_id, token, "", request)
 
 
-@router.api_route("/projects/{project_id}/preview/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
-async def preview_path(project_id: str, path: str, request: Request) -> Response:
-    return await _proxy_preview(project_id, path, request)
+@router.api_route("/projects/{project_id}/preview/{token}/{path:path}", methods=["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"])
+async def preview_path(project_id: str, token: str, path: str, request: Request) -> Response:
+    return await _proxy_preview(project_id, token, path, request)
 
 
-@router.websocket("/projects/{project_id}/preview/{path:path}")
-async def preview_websocket(project_id: str, path: str, websocket: WebSocket) -> None:
-    await _state_for(websocket, project_id)
+@router.websocket("/projects/{project_id}/preview/{token}/{path:path}")
+async def preview_websocket(project_id: str, token: str, path: str, websocket: WebSocket) -> None:
+    await _state_for_token(token, project_id)
     try:
         import websockets
         upstream_url = f"ws://127.0.0.1:{_PREVIEW_PORT}/{quote(path, safe='/@:+-._~')}"
