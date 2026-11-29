@@ -327,14 +327,24 @@ async def run_dev_project_command(
     }
 
 
+def get_dev_agent_project_workspace(request: Request, project_id: str | None) -> str | None:
+    """Resolve the active project directory from the authenticated session."""
+    if not project_id:
+        return None
+    project = _get_project(_owner(request), project_id)
+    if not project:
+        raise HTTPException(status_code=404, detail="Projeto do modo Desenvolvedor não encontrado nesta sessão.")
+    return str(project["workspace_path"])
+
+
 def build_dev_agent_project_context(request: Request, project_id: str | None) -> str:
     """Resolve project context server-side so it never masquerades as user text."""
-    if not project_id:
+    path = get_dev_agent_project_workspace(request, project_id)
+    if not path:
         return ""
     project = _get_project(_owner(request), project_id)
     if not project:
         raise HTTPException(status_code=404, detail="Projeto do modo Desenvolvedor não encontrado nesta sessão.")
-    path = project["workspace_path"]
     return (
         "MODO DESENVOLVEDOR — CONTEXTO DO PROJETO (instrução do sistema):\n"
         f"Projeto ativo: {project['name']}.\n"
