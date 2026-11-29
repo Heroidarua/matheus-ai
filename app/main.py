@@ -159,11 +159,13 @@ class VersionedStaticFiles(StaticFiles):
 
 
 app.mount("/static", VersionedStaticFiles(directory=str(STATIC_DIR)), name="static")
+from app.dev_agent import router as dev_agent_router
 from app.github_integration import router as github_router, github_chat_context, is_github_project_request
 app.include_router(github_router)
 app.include_router(google_workspace_router)
 app.include_router(file_library_router)
 app.include_router(image_generation_router)
+app.include_router(dev_agent_router)
 
 
 class ChatMessage(BaseModel):
