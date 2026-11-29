@@ -24,6 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
+from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response
 
 logger = logging.getLogger("ada_browser.audit")
 API_KEY = os.getenv("ADA_BROWSER_API_KEY", "").strip()
@@ -44,6 +45,9 @@ class BrowserSession:
     active_page: int = 0
     last_used: float = field(default_factory=time.monotonic)
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    network_capture_enabled: bool = False
+    network_events: list[dict[str, Any]] = field(default_factory=list)
+    network_request_index: dict[int, dict[str, Any]] = field(default_factory=dict)
 
 
 sessions: dict[str, BrowserSession] = {}
@@ -217,6 +221,9 @@ async def create_session(session_id: str) -> BrowserSession:
         page = await context.new_page()
         page.set_default_timeout(ACTION_TIMEOUT_MS)
         session = BrowserSession(context=context, pages=[page])
+        context.on("request", lambda request: record_network_request(session, request))
+        context.on("requestfinished", lambda request: asyncio.create_task(record_network_response(session, request)))
+        context.on("requestfailed", lambda request: session.network_request_index.pop(id(request), None))
         context.on("page", lambda new_page: asyncio.create_task(_track_new_page(session, new_page)))
         sessions[session_id] = session
         return session
@@ -349,7 +356,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
     logger.info("browser_action_received request_id=%s action=%s", request_id, payload.action)
     if not SESSION_ID_RE.fullmatch(payload.session_id):
         raise HTTPException(status_code=400, detail="Identificador de sessão inválido.")
-    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll"}
+    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
     if payload.action not in allowed:
         raise HTTPException(status_code=400, detail="Ação de navegador não permitida.")
 
@@ -380,6 +387,19 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             session.active_page = payload.tab
         page = session.pages[session.active_page]
         try:
+            if payload.action == "network_start":
+                session.network_events.clear()
+                session.network_request_index.clear()
+                session.network_capture_enabled = True
+                return {"ok": True, "capturing": True, "max_events": MAX_NETWORK_EVENTS, "redaction": "headers, cookies and bodies are never captured; sensitive query values are redacted"}
+            if payload.action == "network_status":
+                return {"ok": True, "capturing": session.network_capture_enabled, "events": len(session.network_events), "max_events": MAX_NETWORK_EVENTS}
+            if payload.action == "network_stop":
+                session.network_capture_enabled = False
+                await page.wait_for_timeout(100)
+                har = build_network_har(session.network_events)
+                endpoints = list(dict.fromkeys(f"{entry['request']['method']} {entry['request']['url']}" for entry in har["log"]["entries"]))
+                return {"ok": True, "capturing": False, "events": len(har["log"]["entries"]), "endpoints": endpoints[:80], "har": har}
             if payload.action == "open":
                 if not payload.url or not await is_public_url(payload.url):
                     raise HTTPException(status_code=400, detail="Informe uma URL HTTP(S) pública válida.")

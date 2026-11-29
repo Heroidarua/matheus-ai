@@ -1835,7 +1835,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
     """Executa uma ação limitada no serviço Chromium isolado."""
     if not BROWSER_SERVICE_ENABLED:
         return {"ok": False, "error": "O navegador ainda não está disponível. A configuração interna do serviço precisa ser concluída."}
-    allowed_actions = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll"}
+    allowed_actions = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
     if action not in allowed_actions:
         return {"ok": False, "error": "Ação de navegador não permitida."}
     if action == "open":
@@ -2389,10 +2389,13 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "\n\nNAVEGADOR CHROMIUM DISPONÍVEL: use a ferramenta browser para abrir páginas, "
                 "inspecionar links/botões/campos e clicar ou passar o mouse pelo índice retornado, preencher campos, selecionar opções, pressionar teclas, rolar a página para cima/baixo, ler texto, "
                 "tirar screenshots, gerenciar abas e navegar para trás/à frente. "
-                "Exemplos: {\"tool\":\"browser\",\"args\":{\"action\":\"open\",\"url\":\"https://example.com\"}}; "
+                "Para descobrir APIs de um site, inicie a captura antes de navegar com action=network_start; depois da exploração finalize com action=network_stop. "
+                "A captura retorna um HAR 1.2 limitado a metadados: método, endpoint, parâmetros com valores sensíveis redigidos, status e tipo de conteúdo; nunca contém cabeçalhos, cookies ou corpos. "
+                "Exemplos: {\"tool\":\"browser\",\"args\":{\"action\":\"network_start\"}}; "
+                "{\"tool\":\"browser\",\"args\":{\"action\":\"open\",\"url\":\"https://example.com\"}}; "
                 "{\"tool\":\"browser\",\"args\":{\"action\":\"inspect\"}}; "
                 "{\"tool\":\"browser\",\"args\":{\"action\":\"click\",\"index\":2}}; "
-                "{\"tool\":\"browser\",\"args\":{\"action\":\"fill\",\"index\":3,\"text\":\"texto\"}}. "
+                "{\"tool\":\"browser\",\"args\":{\"action\":\"network_stop\"}}. "
                 "Abra a página e inspecione os elementos visíveis antes de clicar ou preencher; use os índices retornados. "
                 "Uma ação por rodada; examine o resultado antes de agir novamente. "
                 "Screenshots são capturados, mas o modelo recebe apenas metadados, não a imagem. "
