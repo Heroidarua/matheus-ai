@@ -225,7 +225,7 @@ async def create_session(session_id: str) -> BrowserSession:
         session = BrowserSession(context=context, pages=[page])
         context.on("request", lambda request: record_network_request(session, request))
         context.on("requestfinished", lambda request: asyncio.create_task(record_network_response(session, request)))
-        context.on("requestfailed", lambda request: session.network_request_index.pop(id(request), None))
+        context.on("requestfailed", lambda request: asyncio.create_task(record_network_response(session, request)))
         context.on("page", lambda new_page: asyncio.create_task(_track_new_page(session, new_page)))
         sessions[session_id] = session
         return session
