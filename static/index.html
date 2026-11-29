@@ -2520,6 +2520,7 @@ const history = [];
         speakLiveChunks(true);
         const githubProjectResult = await prepareGitHubProjectFromAnswer(stripThinking(answer));
         displayAssistantReply(pending, githubProjectResult.text, streamSources, streamArtifact, streamArtifactWarning, streamFiles);
+        if (window.__adaDevAgentPreviewReload) window.__adaDevAgentPreviewReload();
         if (githubProjectResult.card) pending.appendChild(githubProjectResult.card);
         if (pending.__adaTerminalPreview) pending.appendChild(pending.__adaTerminalPreview.panel);
         history.push({ role: 'assistant', content: githubProjectResult.text });
