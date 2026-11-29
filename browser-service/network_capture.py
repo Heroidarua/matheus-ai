@@ -5,7 +5,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
-MAX_NETWORK_EVENTS = 60
+MAX_NETWORK_EVENTS = 40
 SENSITIVE_QUERY_KEY = re.compile(r"(?:token|key|auth|password|passwd|secret|session|csrf|signature|^sig$|jwt|access|refresh|code)", re.IGNORECASE)
 
 def sanitize_network_url(value: str) -> tuple[str, list[dict[str, str]]]:
@@ -21,7 +21,7 @@ def sanitize_network_url(value: str) -> tuple[str, list[dict[str, str]]]:
         if parsed.port is not None:
             host = f"{host}:{parsed.port}"
         safe_url = parsed._replace(netloc=host, query=urlencode(safe_pairs, doseq=True), fragment="").geturl()
-        return safe_url[:2048], query_items[:40]
+        return safe_url[:1024], query_items[:20]
     except (TypeError, ValueError):
         return "<invalid-url>", []
 
