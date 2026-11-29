@@ -159,7 +159,7 @@ class VersionedStaticFiles(StaticFiles):
 
 
 app.mount("/static", VersionedStaticFiles(directory=str(STATIC_DIR)), name="static")
-from app.dev_agent import router as dev_agent_router, build_dev_agent_project_context
+from app.dev_agent import router as dev_agent_router, build_dev_agent_project_context, get_dev_agent_project_workspace
 from app.dev_preview import router as dev_preview_router
 from app.github_integration import router as github_router, github_chat_context, is_github_project_request
 app.include_router(github_router)
@@ -2337,8 +2337,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     combined_memory = list(request.memory) + long_term_items
     file_creation_requested = is_file_creation_request(last_user_message)
     system_prompt = build_system_prompt("livre", last_user_message, combined_memory, request.response_length)  # Sempre sem censura
+    terminal_session = http_request.session
     if request.mode == "agente" and request.dev_agent_project_id:
         system_prompt += "\n\n" + build_dev_agent_project_context(http_request, request.dev_agent_project_id)
+        # O caminho vem do registro do projeto vinculado à sessão, nunca do texto do modelo.
+        terminal_session = dict(http_request.session)
+        terminal_session["_ada_dev_workspace"] = get_dev_agent_project_workspace(
+            http_request, request.dev_agent_project_id
+        )
     system_prompt += "\n\n" + build_companion_prompt(affective_state)
     if deep_research:
         system_prompt += (
@@ -3096,7 +3102,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 await persist_job("running")
                 loop_status["status"] = "Executando no terminal isolado…"
                 publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(explicit_command),"status":"Comando enviado ao executor real. Aguardando a saída."})
-                result = await run_terminal_command(http_request.session, explicit_command, on_event=forward_terminal_event)
+                result = await run_terminal_command(terminal_session, explicit_command, on_event=forward_terminal_event)
                 publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
                 events.append({
                     "step": step_count, "tool": "terminal", "command": explicit_command,
@@ -3492,7 +3498,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 terminal_calls += 1
                 loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
                 publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(args["command"]),"status":"Comando enviado ao executor real. Aguardando a saída."})
-                result = await run_terminal_command(http_request.session, args["command"], on_event=forward_terminal_event)
+                result = await run_terminal_command(terminal_session, args["command"], on_event=forward_terminal_event)
                 publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
                 print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
             else:
