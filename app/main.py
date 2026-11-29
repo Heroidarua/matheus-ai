@@ -159,7 +159,7 @@ class VersionedStaticFiles(StaticFiles):
 
 
 app.mount("/static", VersionedStaticFiles(directory=str(STATIC_DIR)), name="static")
-from app.dev_agent import router as dev_agent_router
+from app.dev_agent import router as dev_agent_router, build_dev_agent_project_context
 from app.github_integration import router as github_router, github_chat_context, is_github_project_request
 app.include_router(github_router)
 app.include_router(google_workspace_router)
@@ -204,6 +204,7 @@ class ChatRequest(BaseModel):
     web_search: bool = False
     stream: bool = False
     memory: list[str] = Field(default_factory=list, max_length=30)
+    dev_agent_project_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
 
 
 class ChatResponse(BaseModel):
@@ -2334,6 +2335,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     combined_memory = list(request.memory) + long_term_items
     file_creation_requested = is_file_creation_request(last_user_message)
     system_prompt = build_system_prompt("livre", last_user_message, combined_memory, request.response_length)  # Sempre sem censura
+    if request.mode == "agente" and request.dev_agent_project_id:
+        system_prompt += "\n\n" + build_dev_agent_project_context(http_request, request.dev_agent_project_id)
     system_prompt += "\n\n" + build_companion_prompt(affective_state)
     if deep_research:
         system_prompt += (
@@ -2364,7 +2367,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if security_audit_requested:
         if authorized_security_audit:
             system_prompt += (
-                "\\n\\nAUDITORIA AUTORIZADA SOLICITADA: o usuário declarou que o alvo é próprio ou que tem autorização. "
+                "\n\nAUDITORIA AUTORIZADA SOLICITADA: o usuário declarou que o alvo é próprio ou que tem autorização. "
                 "Você TEM uma ferramenta de terminal real quando o executor estiver configurado. Não diga que está simulando, "
                 "que não possui terminal ou que não consegue acessar VPS sem antes verificar a configuração e tentar a ferramenta. "
                 "Execute as verificações somente pelo tool terminal e baseie cada afirmação no stdout/stderr/código de saída recebido. "
@@ -2375,7 +2378,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             )
         else:
             system_prompt += (
-                "\\n\\nPEDIDO DE TESTE DE SEGURANÇA: não afirme que executou ou que está conectado. "
+                "\n\nPEDIDO DE TESTE DE SEGURANÇA: não afirme que executou ou que está conectado. "
                 "Antes de usar o terminal, peça confirmação explícita de que o usuário é proprietário ou tem autorização, "
                 "além do hostname/URL exato e do escopo permitido. Não faça nenhuma varredura até receber esses dados."
             )
@@ -3056,12 +3059,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     + "\n\nA tarefa está rodando em segundo plano. O início foi confirmado, mas a conclusão ainda NÃO foi verificada."
                 )
             if result.get("error"):
-                return "❌ **O terminal não conseguiu executar o comando.**\\n\\n" + str(result["error"])
+                return "❌ **O terminal não conseguiu executar o comando.**\n\n" + str(result["error"])
             stdout = str(result.get("stdout") or "")
             stderr = str(result.get("stderr") or "")
             output = stdout
             if stderr:
-                output += ("\\n" if output else "") + "[stderr]\\n" + stderr
+                output += ("\n" if output else "") + "[stderr]\n" + stderr
             if not output:
                 output = "(comando executado sem saída)"
             exit_code = result.get("exit_code", 0)
@@ -3071,9 +3074,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 else "⚠️ **Comando executado, mas terminou com erro.**"
             )
             return (
-                heading + "\\n\\n"
+                heading + "\n\n"
                 + output[:10000]
-                + f"\\n\\nCódigo de saída: {exit_code}\\nWorkspace: {result.get('workspace', '/home/ada-runner/workspace')}"
+                + f"\n\nCódigo de saída: {exit_code}\nWorkspace: {result.get('workspace', '/home/ada-runner/workspace')}"
             )
 
         if terminal_required:
@@ -3384,7 +3387,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
                                 "respondendo APENAS com JSON válido em uma linha, exatamente neste formato: "
-                                '{"tool":"create_file","args":{"name":"teste.pdf","content":"# Título\\nConteúdo do documento"}}. '
+                                '{"tool":"create_file","args":{"name":"teste.pdf","content":"# Título\nConteúdo do documento"}}. '
                                 "O objeto args deve conter obrigatoriamente name (nome com extensão) e content "
                                 "(todo o conteúdo textual). Não use filename, text, markdown ao redor, comentários "
                                 "ou texto antes/depois do JSON. Para PDF, use texto simples com títulos Markdown. "
