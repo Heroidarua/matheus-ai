@@ -69,7 +69,7 @@
     const id = projectId(); if (!id) return;
     request(API + '/projects/' + encodeURIComponent(id) + '/preview/status').then(result => {
       if (result.running) {
-        byId('ada-preview-frame').src = API + '/projects/' + encodeURIComponent(id) + '/preview/?v=' + Date.now();
+        byId('ada-preview-frame').src = result.preview_url + '?v=' + Date.now();
         byId('ada-preview-loading').hidden = true; byId('ada-preview-stop').disabled = false;
         status('Online · ' + (result.framework || 'servidor local'));
       }
