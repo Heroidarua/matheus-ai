@@ -46,3 +46,34 @@ def test_admin_commands_are_blocked(command):
 def test_normal_development_commands_are_not_blocked():
     for command in ("pytest -q", "npm install", "git status", "python3 app.py"):
         assert not _BLOCKED_COMMAND.search(command)
+
+
+def test_dev_agent_context_is_resolved_from_the_current_session(monkeypatch):
+    from types import SimpleNamespace
+    from app.dev_agent import build_dev_agent_project_context
+    import app.dev_agent as dev_agent
+
+    project_id = "a" * 32
+    monkeypatch.setattr(dev_agent, "_get_project", lambda owner, requested_id: {
+        "id": project_id, "name": "Meu site",
+        "workspace_path": "/home/ada-runner/workspace/ada-m-dev/owner/" + project_id,
+    } if owner == "session-owner" and requested_id == project_id else None)
+    request = SimpleNamespace(session={"companion_id": "session-owner"})
+
+    context = build_dev_agent_project_context(request, project_id)
+    assert "Projeto ativo: Meu site" in context
+    assert "/home/ada-runner/workspace/ada-m-dev/owner/" + project_id in context
+    assert "Todos os comandos de terminal" in context
+
+
+def test_dev_agent_context_rejects_project_from_another_session(monkeypatch):
+    from types import SimpleNamespace
+    from fastapi import HTTPException
+    from app.dev_agent import build_dev_agent_project_context
+    import app.dev_agent as dev_agent
+
+    monkeypatch.setattr(dev_agent, "_get_project", lambda owner, project_id: None)
+    request = SimpleNamespace(session={"companion_id": "different-session-owner"})
+    with pytest.raises(HTTPException) as exc:
+        build_dev_agent_project_context(request, "a" * 32)
+    assert exc.value.status_code == 404
