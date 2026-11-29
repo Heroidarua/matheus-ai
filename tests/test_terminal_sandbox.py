@@ -257,6 +257,7 @@ async def test_dev_agent_terminal_starts_in_the_authenticated_project_workspace(
         return {"ok": True, "exit_code": 0, "stdout": workspace + "\\n", "stderr": ""}
 
     monkeypatch.setattr(terminal_sandbox, "_run_on_vps", fake_run)
+    monkeypatch.setattr(terminal_sandbox, "is_terminal_configured", lambda: True)
     result = await terminal_sandbox.run_terminal_command(
         {"_ada_dev_workspace": workspace}, "pwd"
     )
