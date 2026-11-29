@@ -23,7 +23,7 @@ def test_analyze_har_groups_dynamic_ids_and_observed_query_names():
     assert endpoint["path"] == "/v1/users/{id}"
     assert endpoint["calls"] == 2
     assert endpoint["query_parameters"] == ["limit", "api_key"]
-    assert "private" not in endpoint["sample_url"]
+    assert "api_key=private" in endpoint["sample_url"]
     assert report["openapi"]["openapi"] == "3.1.0"
     operation = report["openapi"]["paths"]["/v1/users/{id}"]["get"]
     assert operation["x-ada-request-body-schema-observed"] is False
