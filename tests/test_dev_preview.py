@@ -68,3 +68,15 @@ async def test_preview_token_is_bound_to_project_and_owner(monkeypatch):
         await preview._state_for_token(token, 'd' * 32)
     assert exc.value.status_code == 404
     preview._PREVIEW_TOKENS.pop(token, None)
+
+
+def test_preview_start_command_fits_vps_executor_limit():
+    import shlex
+    from app.terminal_sandbox import MAX_COMMAND_CHARS
+
+    command = (
+        f"python3 - {shlex.quote('/home/ada-runner/workspace/ada-m-dev/work/' + 'a' * 32)} "
+        f"{shlex.quote('a' * 24)} {shlex.quote('a' * 32)} "
+        f"<<'ADA_PREVIEW_PY'\\n{preview._START_SCRIPT}\\nADA_PREVIEW_PY"
+    )
+    assert len(command) <= MAX_COMMAND_CHARS
