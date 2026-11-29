@@ -209,7 +209,7 @@ async def dev_agent_status(request: Request) -> dict[str, Any]:
         "executor": "VPS" if is_terminal_configured() else "unavailable",
         "storage": storage, "projects": len(projects),
         "capabilities": ["project_workspaces", "terminal", "git", "automated_tests",
-                         "browser_tool_loop", "session_isolation"],
+                         "browser_tool_loop", "session_isolation", "live_preview"],
         "execution_model": "Gemma 4 31B orchestrates staged planning, coding, testing and review"
     }
 
