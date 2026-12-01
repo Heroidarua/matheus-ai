@@ -137,10 +137,17 @@
     .quick button { background:var(--panel2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:500;padding:9px 12px; }
     .chat-toolbar { display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 0; }
     .chat-toolbar .tool-btn { padding:6px 9px;font-size:11px; }
-    .seo-intro { margin:28px 0 18px;padding:22px 4px;border-top:1px solid var(--border);color:var(--muted);font-size:14px;line-height:1.7; }
-    .seo-intro h2,.seo-intro h3 { color:var(--text);line-height:1.35;margin:18px 0 8px; }
-    .seo-intro h2 { font-size:20px; } .seo-intro h3 { font-size:16px; }
-    .seo-intro p { margin:0 0 12px; } .seo-intro a { color:var(--text);text-decoration:underline;text-underline-offset:3px; }
+    .seo-intro { margin:12px 0 8px;border:1px solid var(--border);border-radius:14px;background:var(--panel);color:var(--muted);font-size:13px;line-height:1.65;overflow:hidden; }
+    .seo-intro > summary { display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 16px;color:var(--text);font-size:13px;font-weight:600;cursor:pointer;list-style:none; }
+    .seo-intro > summary::-webkit-details-marker { display:none; }
+    .seo-intro > summary::after { content:'＋';flex:0 0 auto;color:var(--muted);font-size:17px;font-weight:400; }
+    .seo-intro[open] > summary { border-bottom:1px solid var(--border); }
+    .seo-intro[open] > summary::after { content:'−'; }
+    .seo-intro-content { padding:5px 16px 15px; }
+    .seo-intro h2,.seo-intro h3 { color:var(--text);line-height:1.35;margin:16px 0 7px; }
+    .seo-intro h2 { font-size:18px; } .seo-intro h3 { font-size:14px; }
+    .seo-intro p { margin:0 0 10px; } .seo-intro a { color:var(--text);text-decoration:underline;text-underline-offset:3px; }
+    @media(max-width:520px){.seo-intro > summary{padding:12px 13px}.seo-intro-content{padding:4px 13px 13px}}
     .assistant-content { white-space:normal;line-height:1.65; }
     .assistant-content p { margin:0 0 10px; }
     .assistant-content p:last-child { margin-bottom:0; }
@@ -785,17 +792,20 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
       <div class="hint">Enter para enviar · Shift+Enter para nova linha</div>
     </form>
 
-    <section class="seo-intro" aria-labelledby="seo-intro-title">
-      <h2 id="seo-intro-title">ADA-M: inteligência artificial grátis e online</h2>
-      <p>A ADA-M é uma assistente de inteligência artificial que você pode experimentar gratuitamente e sem criar uma conta. Use pelo navegador para tirar dúvidas, escrever, estudar, pesquisar informações na web e desenvolver projetos.</p>
-      <h3>Uma alternativa de IA grátis para conversar e criar</h3>
-      <p>Se você procura uma IA grátis, um chatbot de inteligência artificial online ou uma alternativa ao ChatGPT, conheça os recursos da ADA-M. O acesso inicial não exige cadastro nem pagamento. Como qualquer serviço online, a disponibilidade pode variar e podem existir limites técnicos para proteger a infraestrutura.</p>
-      <h3>Modo livre e conversas sobre diferentes assuntos</h3>
-      <p>Quem pesquisa por “IA sem censura” geralmente procura uma inteligência artificial que permita discutir assuntos variados. A ADA-M oferece um modo livre para explorar temas diversos, mantendo salvaguardas de segurança e limites legais. Isso não significa ausência absoluta de restrições.</p>
-      <h3>Respostas extensas, programação e pesquisa na web</h3>
-      <p>A ADA-M foi criada para ajudar com programação, Linux, Termux, arquivos, escrita e pesquisa. A geração pode continuar em etapas quando necessário, mas o tamanho das respostas continua sujeito aos limites do modelo e do provedor. Se você procura uma IA sem limite de tokens, é importante saber que nenhuma plataforma pode prometer processamento infinito: o tamanho das respostas depende dos limites do modelo, do provedor e da infraestrutura.</p>
-      <p><a href="/sobre">Saiba mais sobre a ADA-M, seus recursos, privacidade e limitações.</a></p>
-    </section>
+    <details class="seo-intro">
+      <summary>Sobre a ADA-M · IA gratuita, recursos e informações</summary>
+      <div class="seo-intro-content">
+        <h2 id="seo-intro-title">ADA-M: inteligência artificial grátis e online</h2>
+        <p>A ADA-M é uma assistente de inteligência artificial que você pode experimentar gratuitamente e sem criar uma conta. Use pelo navegador para tirar dúvidas, escrever, estudar, pesquisar informações na web e desenvolver projetos.</p>
+        <h3>Uma alternativa de IA grátis para conversar e criar</h3>
+        <p>Se você procura uma IA grátis, um chatbot de inteligência artificial online ou uma alternativa ao ChatGPT, conheça os recursos da ADA-M. O acesso inicial não exige cadastro nem pagamento. Como qualquer serviço online, a disponibilidade pode variar e podem existir limites técnicos para proteger a infraestrutura.</p>
+        <h3>Modo livre e conversas sobre diferentes assuntos</h3>
+        <p>Quem pesquisa por “IA sem censura” geralmente procura uma inteligência artificial que permita discutir assuntos variados. A ADA-M oferece um modo livre para explorar temas diversos, mantendo salvaguardas de segurança e limites legais. Isso não significa ausência absoluta de restrições.</p>
+        <h3>Respostas extensas, programação e pesquisa na web</h3>
+        <p>A ADA-M foi criada para ajudar com programação, Linux, Termux, arquivos, escrita e pesquisa. A geração pode continuar em etapas quando necessário, mas o tamanho das respostas continua sujeito aos limites do modelo e do provedor. Se você procura uma IA sem limite de tokens, é importante saber que nenhuma plataforma pode prometer processamento infinito: o tamanho das respostas depende dos limites do modelo, do provedor e da infraestrutura.</p>
+        <p><a href="/sobre">Saiba mais sobre a ADA-M, seus recursos, privacidade e limitações.</a></p>
+      </div>
+    </details>
 
   </main>
   <dialog id="library-dialog" class="library-dialog">
