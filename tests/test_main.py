@@ -1,4 +1,15 @@
 
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main
+
+
+client = TestClient(main.app)
+
+
 def test_public_seo_endpoints():
     robots = client.get("/robots.txt")
     assert robots.status_code == 200
@@ -15,14 +26,6 @@ def test_public_seo_endpoints():
     assert "inteligência artificial grátis" in about.text.lower()
     assert "sem cadastro" in about.text.lower()
 
-import httpx
-import pytest
-from fastapi.testclient import TestClient
-
-from app import main
-
-
-client = TestClient(main.app)
 
 
 def test_public_seo_endpoints():
