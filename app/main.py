@@ -306,6 +306,35 @@ def require_app_key(x_app_key: str | None = Header(default=None)) -> None:
         raise HTTPException(status_code=401, detail="Chave da aplicação inválida.")
 
 
+@app.get("/robots.txt", include_in_schema=False)
+async def robots_txt() -> Response:
+    return Response(
+        content="User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://o00o.com.br/sitemap.xml\\n",
+        media_type="text/plain; charset=utf-8",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+async def sitemap_xml() -> Response:
+    return Response(
+        content=(
+            '<?xml version="1.0" encoding="UTF-8"?>'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+            '<url><loc>https://o00o.com.br/</loc></url>'
+            '<url><loc>https://o00o.com.br/sobre</loc></url>'
+            '</urlset>'
+        ),
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.get("/sobre", include_in_schema=False)
+async def about_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "sobre.html", headers={"Cache-Control": "public, max-age=300"})
+
+
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> FileResponse:
     return FileResponse(
