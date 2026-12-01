@@ -309,7 +309,7 @@ def require_app_key(x_app_key: str | None = Header(default=None)) -> None:
 @app.get("/robots.txt", include_in_schema=False)
 async def robots_txt() -> Response:
     return Response(
-        content="User-agent: *\\nAllow: /\\nDisallow: /api/\\nSitemap: https://o00o.com.br/sitemap.xml\\n",
+        content="User-agent: *\nAllow: /\nDisallow: /api/\nSitemap: https://o00o.com.br/sitemap.xml\n",
         media_type="text/plain; charset=utf-8",
         headers={"Cache-Control": "public, max-age=3600"},
     )
