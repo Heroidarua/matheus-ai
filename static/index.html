@@ -5,11 +5,34 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#000000">
-  <meta name="description" content="ADA-M — assistente pessoal para programação, Linux, Termux e arquivos.">
+  <meta name="description" content="Conheça a ADA-M: inteligência artificial gratuita e online, sem cadastro para começar. Converse, pesquise na web, programe e explore o modo livre.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="https://o00o.com.br/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:site_name" content="ADA-M">
+  <meta property="og:title" content="ADA-M — Inteligência Artificial Gratuita Online">
+  <meta property="og:description" content="Assistente de IA gratuito, sem cadastro para começar, com pesquisa na web, programação e modo livre.">
+  <meta property="og:url" content="https://o00o.com.br/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="ADA-M — Inteligência Artificial Gratuita Online">
+  <meta name="twitter:description" content="Converse com uma IA gratuita online. Sem cadastro para começar.">
   <link rel="manifest" href="/static/manifest.webmanifest">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "ADA-M",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Web",
+    "url": "https://o00o.com.br/",
+    "description": "Assistente de inteligência artificial online com acesso gratuito, sem cadastro para começar, pesquisa na web, programação e modo livre.",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "BRL"}
+  }
+  </script>
     <link rel="icon" href="/static/ada-m-icon.svg?v=12" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/static/ada-m-icon.svg?v=12">
-  <title>ADA-M</title>
+  <title>ADA-M — IA Grátis Online, Assistente de Inteligência Artificial</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;450;500;550;600;650;700&display=swap" rel="stylesheet">
@@ -114,6 +137,10 @@
     .quick button { background:var(--panel2);border:1px solid var(--border);color:var(--text);font-size:13px;font-weight:500;padding:9px 12px; }
     .chat-toolbar { display:flex;gap:7px;flex-wrap:wrap;margin:10px 0 0; }
     .chat-toolbar .tool-btn { padding:6px 9px;font-size:11px; }
+    .seo-intro { margin:28px 0 18px;padding:22px 4px;border-top:1px solid var(--border);color:var(--muted);font-size:14px;line-height:1.7; }
+    .seo-intro h2,.seo-intro h3 { color:var(--text);line-height:1.35;margin:18px 0 8px; }
+    .seo-intro h2 { font-size:20px; } .seo-intro h3 { font-size:16px; }
+    .seo-intro p { margin:0 0 12px; } .seo-intro a { color:var(--text);text-decoration:underline;text-underline-offset:3px; }
     .assistant-content { white-space:normal;line-height:1.65; }
     .assistant-content p { margin:0 0 10px; }
     .assistant-content p:last-child { margin-bottom:0; }
@@ -757,6 +784,19 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
       <div id="diagnostics-panel" class="web-sources" hidden aria-live="polite"></div>
       <div class="hint">Enter para enviar · Shift+Enter para nova linha</div>
     </form>
+
+    <section class="seo-intro" aria-labelledby="seo-intro-title">
+      <h2 id="seo-intro-title">ADA-M: inteligência artificial grátis e online</h2>
+      <p>A ADA-M é uma assistente de inteligência artificial que você pode experimentar gratuitamente e sem criar uma conta. Use pelo navegador para tirar dúvidas, escrever, estudar, pesquisar informações na web e desenvolver projetos.</p>
+      <h3>Uma alternativa de IA grátis para conversar e criar</h3>
+      <p>Se você procura uma IA grátis, um chatbot de inteligência artificial online ou uma alternativa ao ChatGPT, conheça os recursos da ADA-M. O acesso inicial não exige cadastro nem pagamento. Como qualquer serviço online, a disponibilidade pode variar e podem existir limites técnicos para proteger a infraestrutura.</p>
+      <h3>Modo livre e conversas sobre diferentes assuntos</h3>
+      <p>Quem pesquisa por “IA sem censura” geralmente procura uma inteligência artificial que permita discutir assuntos variados. A ADA-M oferece um modo livre para explorar temas diversos, mantendo salvaguardas de segurança e limites legais. Isso não significa ausência absoluta de restrições.</p>
+      <h3>Respostas extensas, programação e pesquisa na web</h3>
+      <p>A ADA-M foi criada para ajudar com programação, Linux, Termux, arquivos, escrita e pesquisa. A geração pode continuar em etapas quando necessário, mas o tamanho das respostas continua sujeito aos limites do modelo e do provedor. Se você procura uma IA sem limite de tokens, é importante saber que nenhuma plataforma pode prometer processamento infinito: o tamanho das respostas depende dos limites do modelo, do provedor e da infraestrutura.</p>
+      <p><a href="/sobre">Saiba mais sobre a ADA-M, seus recursos, privacidade e limitações.</a></p>
+    </section>
+
   </main>
   <dialog id="library-dialog" class="library-dialog">
     <div class="library-head"><div><strong>Biblioteca de arquivos</strong><p>Arquivos salvos para consultas e pesquisas futuras</p></div><button type="button" id="library-close" class="library-close" aria-label="Fechar">×</button></div>

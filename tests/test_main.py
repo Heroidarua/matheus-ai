@@ -1,3 +1,5 @@
+
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +8,31 @@ from app import main
 
 
 client = TestClient(main.app)
+
+
+def test_public_seo_endpoints():
+    robots = client.get("/robots.txt")
+    assert robots.status_code == 200
+    assert "Sitemap: https://o00o.com.br/sitemap.xml" in robots.text
+    assert "Disallow: /api/" in robots.text
+
+    sitemap = client.get("/sitemap.xml")
+    assert sitemap.status_code == 200
+    assert "https://o00o.com.br/" in sitemap.text
+    assert "https://o00o.com.br/sobre" in sitemap.text
+
+    about = client.get("/sobre")
+    assert about.status_code == 200
+    assert "inteligência artificial grátis" in about.text.lower()
+    assert "sem cadastro" in about.text.lower()
+
+
+
+
+
+
+
+
 
 
 @pytest.mark.parametrize(

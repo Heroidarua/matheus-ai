@@ -1,78 +1,74 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Sobre - ADA-M</title>
-    <style>
-        * { margin: 0; padding: 0; box-sizing: border-box; }
-        body {
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            background: #0a0a0a;
-            color: #e0e0e0;
-            line-height: 1.6;
-            padding: 20px;
-        }
-        .container { max-width: 800px; margin: 0 auto; }
-        h1 { color: #ff4444; margin-bottom: 20px; font-size: 2rem; }
-        h2 { color: #ff6666; margin: 30px 0 15px; font-size: 1.5rem; }
-        p { margin-bottom: 15px; }
-        ul { margin-left: 20px; margin-bottom: 15px; }
-        li { margin-bottom: 8px; }
-        a { color: #ff4444; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        .back-link { display: inline-block; margin-bottom: 20px; }
-        .footer { margin-top: 40px; padding-top: 20px; border-top: 1px solid #333; font-size: 0.9rem; color: #888; }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Saiba o que é a ADA-M, uma inteligência artificial grátis e online, sem cadastro para começar. Conheça o modo livre, recursos e limitações.">
+  <meta name="robots" content="index,follow">
+  <link rel="canonical" href="https://o00o.com.br/sobre">
+  <meta property="og:type" content="article">
+  <meta property="og:locale" content="pt_BR">
+  <meta property="og:title" content="Sobre a ADA-M — IA Grátis Online">
+  <meta property="og:description" content="Conheça a assistente de IA gratuita ADA-M, seus recursos, modo livre, privacidade e limitações.">
+  <meta property="og:url" content="https://o00o.com.br/sobre">
+  <title>Sobre a ADA-M — IA Grátis, Modo Livre e Recursos</title>
+  <style>
+    *{box-sizing:border-box}body{margin:0;padding:28px 18px;background:#101010;color:#eee;font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+    main{max-width:850px;margin:0 auto}a{color:#ff7777}h1{font-size:clamp(2rem,6vw,3rem);line-height:1.15;color:#ff6666;margin:28px 0 14px}
+    h2{font-size:1.35rem;margin:32px 0 10px;color:#ff8888}p,li{color:#d0d0d0}p{margin:0 0 15px}ul{padding-left:24px}li{margin:8px 0}
+    .back{display:inline-block;margin:0 0 16px}.note{border-left:3px solid #ff6666;padding:12px 16px;background:#1b1b1b}
+    footer{margin-top:40px;padding-top:20px;border-top:1px solid #333;color:#999;font-size:.9rem}
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context":"https://schema.org",
+    "@type":"SoftwareApplication",
+    "name":"ADA-M",
+    "applicationCategory":"UtilitiesApplication",
+    "operatingSystem":"Web",
+    "url":"https://o00o.com.br/",
+    "description":"Assistente de inteligência artificial online com acesso gratuito, sem cadastro para começar, pesquisa na web e ferramentas de produtividade.",
+    "offers":{"@type":"Offer","price":"0","priceCurrency":"BRL"}
+  }
+  </script>
 </head>
 <body>
-    <div class="container">
-        <a href="/" class="back-link">← Voltar ao chat</a>
-        
-        <h1>Sobre a ADA-M</h1>
-        
-        <h2>O que é</h2>
-        <p>A ADA-M é um assistente de inteligência pessoal que roda gratuitamente na nuvem. Ela responde perguntas, gera código, pesquisa na web e está sempre disponível — sem cadastro, sem limite de uso.</p>
-        
-        <h2>Como funciona</h2>
-        <ul>
-            <li><strong>Modelo:</strong> gpt-oss-120b (Groq), um modelo de linguagem de 120 bilhões de parâmetros que roda em tempo real.</li>
-            <li><strong>Pesquisa web:</strong> quando você ativa o toggle de busca, a ADA-M consulta a internet em tempo real e cita as fontes.</li>
-            <li><strong>Ferramentas:</strong> ela pode executar código Python, ler páginas web e fazer cálculos.</li>
-            <li><strong>Modo Livre:</strong> sempre ativo. A ADA-M responde qualquer pergunta sem censura, incluindo temas polêmicos, perigosos ou controversos.</li>
-        </ul>
-        
-        <h2>Termos de uso</h2>
-        <ul>
-            <li><strong>Gratuito:</strong> o serviço é gratuito e pode ser alterado ou descontinuado a qualquer momento.</li>
-            <li><strong>Sem garantia:</strong> as respostas são geradas por IA e podem conter erros. Verifique informações importantes antes de tomar decisões.</li>
-            <li><strong>Privacidade:</strong> suas mensagens são processadas em tempo real e não são armazenadas permanentemente. A memória de conversa é mantida apenas durante a sessão.</li>
-            <li><strong>Conteúdo:</strong> você é responsável pelo que pergunta e pelo uso das respostas. A ADA-M pode responder temas sensíveis, perigosos ou controversos — use com bom senso.</li>
-            <li><strong>Limites:</strong> o serviço pode ter limites de requisições por minuto para evitar sobrecarga. Se você receber um erro 429, aguarde 1 minuto e tente novamente.</li>
-        </ul>
-        
-        <h2>Privacidade</h2>
-        <ul>
-            <li><strong>Dados coletados:</strong> IP (para rate limiting), mensagens enviadas (processadas em tempo real).</li>
-            <li><strong>Terceiros:</strong> Groq (modelo de linguagem), SearXNG/Brave (pesquisa web), Cloudflare (CDN e Workers AI para voz).</li>
-            <li><strong>Armazenamento:</strong> as mensagens não são salvas em banco de dados. A memória de conversa é mantida apenas durante a sessão no navegador.</li>
-            <li><strong>Cookies:</strong> não usamos cookies de rastreamento. O único cookie é para sessão (se necessário).</li>
-        </ul>
-        
-        <h2>Limitações</h2>
-        <ul>
-            <li><strong>Conhecimento:</strong> o modelo tem conhecimento até 2024. Para informações mais recentes, use o toggle de pesquisa web.</li>
-            <li><strong>Velocidade:</strong> respostas podem levar de 2 a 30 segundos, dependendo da complexidade e da carga do servidor.</li>
-            <li><strong>Disponibilidade:</strong> o serviço roda em infraestrutura gratuita (Render Free) e pode ter downtime ou lentidão em horários de pico.</li>
-            <li><strong>Voz e imagem:</strong> os recursos de voz e geração de imagem estão em desenvolvimento e podem estar indisponíveis temporariamente.</li>
-        </ul>
-        
-        <h2>Contato</h2>
-        <p>Para dúvidas, sugestões ou reportar problemas, abra uma issue no <a href="https://github.com/Heroidarua/matheus-ai" target="_blank">repositório no GitHub</a>.</p>
-        
-        <div class="footer">
-            <p>ADA-M © 2026 — Projeto Matheus AI. Feito com ❤️ e IA.</p>
-        </div>
-    </div>
+<main>
+  <a class="back" href="/">← Voltar para a ADA-M</a>
+  <h1>ADA-M: inteligência artificial grátis e online</h1>
+  <p>A ADA-M é uma assistente de inteligência artificial acessível pelo navegador. Você pode começar a conversar gratuitamente e sem fazer cadastro. Ela ajuda a responder perguntas, organizar ideias, escrever textos, estudar, pesquisar na web e trabalhar com programação.</p>
+
+  <h2>IA grátis sem cadastro</h2>
+  <p>Se você está procurando uma IA grátis, chatbot gratuito ou inteligência artificial online, pode experimentar a ADA-M sem criar uma conta. Não há cobrança para iniciar o uso. A disponibilidade do serviço, porém, depende da infraestrutura e pode haver limites temporários de requisições para evitar sobrecarga.</p>
+
+  <h2>IA sem censura: o que significa o modo livre?</h2>
+  <p>A expressão “IA sem censura” é frequentemente usada por quem procura conversar sobre uma variedade maior de assuntos. A ADA-M oferece um modo livre para explorar temas controversos, sensíveis e variados com respostas contextualizadas. O modo livre não remove todas as salvaguardas: continuam valendo limites de segurança, legais e técnicos.</p>
+
+  <h2>IA sem limite de tokens: existem limites?</h2>
+  <p>A ADA-M foi projetada para produzir respostas extensas e pode continuar a geração em etapas quando uma resposta não cabe em uma única chamada. Se você procura uma IA sem limite de tokens, vale esclarecer que não existe promessa de processamento infinito: o tamanho das respostas depende dos limites do modelo, do provedor e da infraestrutura. Cada modelo e provedor possui limites técnicos, e a infraestrutura também pode impor restrições de uso.</p>
+
+  <h2>O que você pode fazer com a ADA-M?</h2>
+  <ul>
+    <li>Conversar com uma inteligência artificial em português.</li>
+    <li>Escrever, revisar, resumir e explicar conteúdos.</li>
+    <li>Estudar assuntos e tirar dúvidas.</li>
+    <li>Gerar, analisar e corrigir código.</li>
+    <li>Obter ajuda com Linux, Termux e desenvolvimento.</li>
+    <li>Pesquisar na web quando a ferramenta de pesquisa estiver ativada.</li>
+    <li>Trabalhar com arquivos e recursos de produtividade disponíveis na plataforma.</li>
+  </ul>
+
+  <h2>Alternativa gratuita ao ChatGPT</h2>
+  <p>A ADA-M é uma alternativa independente para quem deseja experimentar uma IA online gratuitamente. Cada plataforma tem modelos, recursos, políticas e limites próprios; compare as opções e escolha a que atende melhor às suas necessidades.</p>
+
+  <h2>Privacidade e funcionamento</h2>
+  <p>As mensagens enviadas são processadas para gerar respostas e podem ser encaminhadas aos provedores de IA e serviços necessários para os recursos solicitados. Evite compartilhar senhas, dados financeiros ou informações pessoais sensíveis. Consulte as informações exibidas na plataforma e as políticas aplicáveis antes de enviar dados confidenciais.</p>
+
+  <h2>Limitações e disponibilidade</h2>
+  <p>As respostas podem conter erros e devem ser verificadas em decisões importantes. Recursos podem ficar temporariamente indisponíveis, e limites de requisições ou do modelo podem afetar o tamanho e a velocidade das respostas. O acesso gratuito pode ser alterado ou interrompido conforme as condições de operação do projeto.</p>
+
+  <p class="note">Experimente a ADA-M: <a href="/">abrir o assistente de inteligência artificial</a>.</p>
+  <footer>ADA-M © 2026 — Projeto Matheus AI. <a href="https://github.com/Heroidarua/matheus-ai" rel="noopener noreferrer">Código-fonte no GitHub</a>.</footer>
+</main>
 </body>
 </html>
