@@ -1,11 +1,348 @@
+/* ADA-M Nude Premium — identidade clara, acolhedora e consistente. */
+:root {
+  color-scheme: light;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+  --nude-deep: #70513F;
+  --nude-soft: #E2D1C0;
+  --nude-highlight: #F5EDE4;
+}
+html { background: var(--bg); }
+body, body.supreme-mode {
+  color-scheme: light !important;
+  background: var(--bg) !important;
+  color: var(--text) !important;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+}
+body.supreme-mode { background-image: none !important; }
+body.supreme-mode .app { filter: none !important; }
+body.supreme-mode header,
+.app-header-v2 {
+  background: var(--nude-highlight) !important;
+  border-color: var(--border) !important;
+  box-shadow: none !important;
+}
+body.supreme-mode h1,
+body.supreme-mode .brand-copy-v2 h1,
+body.supreme-mode .brand-overline,
+body.supreme-mode .brand-dash,
+body.supreme-mode .header-status,
+body.supreme-mode .status,
+body.supreme-mode .header-edition {
+  color: var(--text) !important;
+}
+body.supreme-mode .brand-overline { color: var(--muted) !important; }
+body.supreme-mode .brand-dash { color: var(--nude-deep) !important; }
+body.supreme-mode .header-status .status-dot { background: var(--accent) !important; box-shadow: none !important; }
+body.supreme-mode .header-divider { background: var(--border) !important; }
+body.supreme-mode .brand-monogram { background: var(--nude-soft) !important; border-color: var(--border) !important; color: var(--nude-deep) !important; }
+body.supreme-mode .monogram-plus { color: var(--nude-deep) !important; }
+
+/* Conversa e área principal */
+body.supreme-mode #messages { background: transparent !important; }
+body.supreme-mode .welcome {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border: 1px solid var(--border) !important;
+  box-shadow: 0 5px 20px rgba(83, 62, 45, .045) !important;
+}
+body.supreme-mode .welcome h2,
+body.supreme-mode .assistant,
+body.supreme-mode .bubble { color: var(--text) !important; }
+body.supreme-mode .welcome p { color: var(--muted) !important; }
+body.supreme-mode .assistant {
+  background: var(--panel) !important;
+  border-color: var(--border) !important;
+}
+body.supreme-mode .user {
+  background: var(--nude-soft) !important;
+  border-color: #C7B19D !important;
+  color: #34271F !important;
+}
+body.supreme-mode .error { color: #74483B !important; border-color: #C9AA96 !important; }
+body.supreme-mode .assistant-content pre { background: #EEE7E0 !important; border-color: var(--border) !important; color: var(--text) !important; }
+body.supreme-mode .assistant-content :not(pre) > code { background: #EDE4DB !important; color: #594638 !important; }
+body.supreme-mode .assistant-content a,
+body.supreme-mode .web-sources a { color: #70513F !important; }
+body.supreme-mode .web-sources { border-color: var(--border) !important; }
+
+/* Composer: campo claro e botões em taupe sólido */
+body.supreme-mode #chat-form,
+body.supreme-mode form {
+  background: linear-gradient(to bottom, rgba(243,238,232,0), rgba(243,238,232,.97) 24%) !important;
+}
+body.supreme-mode .input-wrap {
+  background: var(--panel) !important;
+  border: 1px solid #D7C8BC !important;
+  box-shadow: 0 5px 20px rgba(83,62,45,.07) !important;
+}
+body.supreme-mode .input-wrap:focus-within {
+  border-color: #A88970 !important;
+  box-shadow: 0 0 0 3px rgba(168,137,118,.13) !important;
+}
+body.supreme-mode #prompt { color: var(--text) !important; }
+body.supreme-mode #prompt::placeholder { color: #79695D !important; }
+body.supreme-mode #send,
+body.supreme-mode button:not(.sidebar-share):not(.sidebar-title):not(.sidebar-delete):not(.sidebar-close):not(.live-end-button) {
+  background-color: var(--accent);
+  color: #FFFCF8;
+}
+body.supreme-mode #send {
+  background: #80604C !important;
+  color: #fff !important;
+  box-shadow: none !important;
+}
+body.supreme-mode #send:disabled { background: #B8A99B !important; color: #F8F2EB !important; }
+body.supreme-mode .tool-btn,
+body.supreme-mode .quick button,
+body.supreme-mode .sidebar-toggle,
+body.supreme-mode .sidebar-new,
+body.supreme-mode .settings-drawer > summary,
+body.supreme-mode .mode-toggle {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+body.supreme-mode .tool-btn:hover,
+body.supreme-mode .quick button:hover,
+body.supreme-mode .sidebar-toggle:hover { background: var(--panel2) !important; }
+body.supreme-mode #voice-button { background: transparent !important; color: var(--nude-deep) !important; }
+body.supreme-mode #voice-button:hover { background: var(--panel2) !important; }
+body.supreme-mode #voice-button.voice-active { color: #70513F !important; background: #E9DCCE !important; box-shadow: 0 0 0 2px #D8C2AD !important; }
+body.supreme-mode #livekit-voice-button {
+  background: #E2D1C0 !important;
+  color: #5B4434 !important;
+  border: 1px solid #CDB8A5 !important;
+  box-shadow: none !important;
+}
+body.supreme-mode #livekit-voice-button:hover:not(:disabled),
+body.supreme-mode #livekit-voice-button.livekit-active {
+  background: #D8C2AD !important;
+  color: #493528 !important;
+  border-color: #B89E88 !important;
+  box-shadow: none !important;
+}
+body.supreme-mode #livekit-voice-button.livekit-active::after { background: #70513F !important; box-shadow: 0 0 0 3px rgba(128,105,90,.12) !important; }
+body.supreme-mode .hint,
+body.supreme-mode #livekit-voice-status { color: var(--muted) !important; }
+
+/* Menu lateral */
+body.supreme-mode .chat-sidebar {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  box-shadow: 12px 0 35px rgba(83,62,45,.10) !important;
+}
+body.supreme-mode .sidebar-item,
+body.supreme-mode .sidebar-title,
+body.supreme-mode .sidebar-close { color: var(--text) !important; }
+body.supreme-mode .sidebar-item.active,
+body.supreme-mode .sidebar-item:hover,
+body.supreme-mode .sidebar-new:hover { background: var(--panel2) !important; border-color: var(--border) !important; }
+body.supreme-mode .sidebar-delete:hover { background: #E9DCCE !important; color: #70513F !important; }
+body.supreme-mode .sidebar-clear-all {
+  color: #70513F !important;
+  border-color: #C7B19D !important;
+  background: #F3E9DE !important;
+}
+body.supreme-mode .sidebar-clear-all:hover { background: #E9DCCE !important; border-color: #BFA58F !important; }
+body.supreme-mode .sidebar-backdrop { background: rgba(65,49,38,.22) !important; }
+
+/* Caixas, diálogos, campos e seletores */
+body.supreme-mode dialog,
+body.supreme-mode .github-dialog,
+body.supreme-mode .image-studio-dialog,
+body.supreme-mode .wallpaper-dialog,
+body.supreme-mode .ada-dev-dialog {
+  background: var(--panel) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+  box-shadow: 0 18px 55px rgba(70,52,39,.16) !important;
+}
+body.supreme-mode dialog::backdrop { background: rgba(65,49,38,.28) !important; backdrop-filter: blur(4px); }
+body.supreme-mode input:not([type="checkbox"]):not([type="radio"]),
+body.supreme-mode textarea,
+body.supreme-mode select,
+body.supreme-mode .github-row input,
+body.supreme-mode .github-row select,
+body.supreme-mode .github-body textarea,
+body.supreme-mode .image-studio-body textarea,
+body.supreme-mode .image-studio-body select,
+body.supreme-mode .ada-dev-create input,
+body.supreme-mode .ada-dev-create textarea {
+  background: #FFFCF8 !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+body.supreme-mode input::placeholder,
+body.supreme-mode textarea::placeholder { color: #78675A !important; }
+body.supreme-mode .github-head,
+body.supreme-mode .image-studio-head,
+body.supreme-mode .ada-dev-head,
+body.supreme-mode .ada-dev-create,
+body.supreme-mode .github-section { border-color: var(--border) !important; }
+body.supreme-mode .github-status,
+body.supreme-mode .ada-dev-status,
+body.supreme-mode .ada-dev-muted { background: var(--panel2) !important; border-color: var(--border) !important; color: var(--muted) !important; }
+body.supreme-mode .github-error { color: #74483B !important; border-color: #C9AA96 !important; }
+body.supreme-mode .tool-btn,
+body.supreme-mode .ada-dev-secondary { color: var(--text) !important; background: var(--panel2) !important; border-color: var(--border) !important; }
+body.supreme-mode .ada-dev-primary,
+body.supreme-mode .ada-dev-footer button:not(.secondary) {
+  background: #80604C !important;
+  color: #fff !important;
+  border: 1px solid #80604C !important;
+  box-shadow: none !important;
+}
+body.supreme-mode .ada-dev-project,
+body.supreme-mode .ada-preview-actions button,
+body.supreme-mode .ada-preview-toolbar,
+body.supreme-mode .ada-preview-footer {
+  background: var(--panel2) !important;
+  color: var(--text) !important;
+  border-color: var(--border) !important;
+}
+body.supreme-mode .ada-dev-project.selected,
+body.supreme-mode .ada-preview-actions button.active { background: #E2D1C0 !important; border-color: #BFA58F !important; color: #493528 !important; }
+body.supreme-mode .ada-dev-project-icon { background: #E2D1C0 !important; color: #70513F !important; }
+body.supreme-mode .ada-dev-project-delete { background: #EFE3D7 !important; color: #70513F !important; border-color: #C7B19D !important; }
+body.supreme-mode .ada-dev-project-delete:hover { background: #E2D1C0 !important; }
+body.supreme-mode .ada-dev-launch,
+body.supreme-mode .ada-dev-mode-toggle,
+body.supreme-mode .ada-dev-preview-launch { background: #E2D1C0 !important; color: #5B4434 !important; border-color: #CDB8A5 !important; }
+body.supreme-mode .ada-preview-stage { background: #F5EDE4 !important; }
+body.supreme-mode .ada-preview-footer button { background: #80604C !important; color: #fff !important; }
+
+/* Modo Live: mesmo nude do restante da interface, sem vermelho ou sombras pesadas */
+body.supreme-mode .live-experience {
+  background: #E9DED2 !important;
+  color: var(--text) !important;
+}
+body.supreme-mode .live-brand,
+body.supreme-mode .live-brand span,
+body.supreme-mode .live-mode-label,
+body.supreme-mode .live-caption,
+body.supreme-mode .live-overlay-status,
+body.supreme-mode .live-voice-label { color: var(--text) !important; }
+body.supreme-mode .live-visual,
+body.supreme-mode .live-experience[data-state="speaking"] .live-visual { filter: none !important; }
+body.supreme-mode .live-spectrum span {
+  background: linear-gradient(180deg, #E2D1C0 0%, #A88970 48%, #70513F 52%, #C7B19D 100%) !important;
+  box-shadow: none !important;
+}
+body.supreme-mode .live-wave-glow { stroke: #A88970 !important; }
+body.supreme-mode .live-wave-core { stroke: #70513F !important; }
+body.supreme-mode .live-experience[data-state="speaking"] .live-spectrum span { box-shadow: none !important; }
+body.supreme-mode .live-end-button {
+  background: #80604C !important;
+  color: #fff !important;
+  border: 1px solid #9B7D69 !important;
+  box-shadow: 0 5px 16px rgba(83,62,45,.12) !important;
+}
+body.supreme-mode .live-end-button:hover { background: #70513F !important; }
+body.supreme-mode .live-experience[data-state="error"] .live-visual { filter: grayscale(.2) !important; }
+
+/* Ajustes finais de acessibilidade e estados */
+body.supreme-mode :focus-visible { outline-color: #80604C !important; }
+body.supreme-mode ::selection { background: #D8C2AD; color: #34271F; }
+body.supreme-mode .seo-intro { background: var(--panel) !important; border-color: var(--border) !important; color: var(--muted) !important; }
+body.supreme-mode .seo-intro > summary { color: var(--text) !important; }
+body.supreme-mode .seo-intro[open] > summary { border-color: var(--border) !important; }
+@media (prefers-reduced-motion: reduce) {
+  body.supreme-mode *, body.supreme-mode *::before, body.supreme-mode *::after { scroll-behavior: auto !important; }
+}
+
+
+/* Nude amarronzado refinado — contraste reforçado em todos os estados. */
+:root {
+  color-scheme: light;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+  --nude-deep: #70513F;
+  --nude-soft: #E2D1C0;
+  --nude-highlight: #F5EDE4;
+}
+body, body.supreme-mode {
+  color-scheme: light !important;
+  background: #E9DED2 !important;
+  color: #34271F !important;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+}
+body.supreme-mode :is(p, span, label, small, strong, b, em, li, summary, h1, h2, h3, h4, h5, h6, dt, dd, blockquote, figcaption, output) {
+  text-shadow: none !important;
+}
+body.supreme-mode :is(.muted, .hint, .subtitle, .header-edition, .header-status, .status, .brand-overline, .sidebar-section, .sidebar-empty, .ada-dev-note, .ada-preview-heading small, .ada-preview-footer span, #livekit-voice-status) {
+  color: #66564A !important;
+}
+body.supreme-mode :is(a, .brand-dash, .brand-monogram, .monogram-plus, .mode-badge, .web-sources a) {
+  color: #70513F !important;
+}
+body.supreme-mode :is(button, .tool-btn, .ada-dev-primary, .ada-preview-footer button, #send, .live-end-button) {
+  color: #FFFCF8 !important;
+  background-color: #80604C !important;
+  border-color: #80604C !important;
+}
+body.supreme-mode :is(button, .tool-btn, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid #70513F !important;
+  outline-offset: 2px;
+}
+body.supreme-mode input::placeholder,
+body.supreme-mode textarea::placeholder,
+body.supreme-mode #prompt::placeholder {
+  color: #79695D !important;
+  opacity: 1 !important;
+}
+body.supreme-mode :is(.assistant, .user, .bubble, .welcome, .chat-sidebar, dialog, .github-dialog, .ada-dev-dialog, .input-wrap) {
+  color: #34271F !important;
+}
+body.supreme-mode .sidebar-share { color: #3F5B42 !important; }
+body.supreme-mode .sidebar-share svg { color: #3F6A48 !important; }
+body.supreme-mode .error, body.supreme-mode .github-error { color: #74483B !important; }
+body.supreme-mode #send:disabled, body.supreme-mode button:disabled {
+  background: #D1C3B6 !important;
+  color: #594638 !important;
+  border-color: #C3B2A3 !important;
+}
+body.supreme-mode .live-spectrum span {
+  background: linear-gradient(180deg,#E2D1C0 0%,#A88970 48%,#70513F 52%,#D8C2AD 100%) !important;
+}
+
 /* Identidade do menu lateral: nude amarronzado com contraste legível. */
 body.supreme-mode .sidebar-brand {
   color: #70513F !important;
+  background: none !important;
+  background-image: none !important;
+  -webkit-background-clip: initial !important;
+  background-clip: initial !important;
+  -webkit-text-fill-color: #70513F !important;
   opacity: 1 !important;
   text-shadow: none !important;
 }
 body.supreme-mode .sidebar-caption {
   color: #80604C !important;
+  -webkit-text-fill-color: #80604C !important;
   opacity: 1 !important;
   text-shadow: none !important;
 }
