@@ -51,3 +51,29 @@
 .ada-dev-project-delete{flex:0 0 38px;display:grid;place-items:center;border:1px solid #65343a;border-radius:10px;background:#29191b;color:#ffaaaa;font-size:15px;cursor:pointer}
 .ada-dev-project-delete:hover{background:#572329;border-color:#d65b63;color:#fff}
 .ada-dev-project-delete:disabled{opacity:.5;cursor:wait}
+
+/* ADA-M Brand Reveal: o nome desliza de trás do símbolo ao abrir a interface. */
+.app-header-v2 .brand-logo{position:relative;z-index:2;flex:0 0 43px}
+.app-header-v2 .brand-copy-v2{
+  position:relative;
+  z-index:1;
+  margin-left:-16px;
+  padding-left:16px;
+  min-width:0;
+  overflow:hidden;
+  opacity:0;
+  transform:translateX(-18px);
+  animation:ada-brand-reveal 900ms cubic-bezier(.2,.78,.22,1) 100ms forwards;
+}
+@keyframes ada-brand-reveal{
+  0%{opacity:0;transform:translateX(-18px)}
+  55%{opacity:.72}
+  100%{opacity:1;transform:translateX(0)}
+}
+@media(max-width:520px){
+  .app-header-v2 .brand-logo{flex-basis:39px}
+  .app-header-v2 .brand-copy-v2{margin-left:-14px;padding-left:14px}
+}
+@media(prefers-reduced-motion:reduce){
+  .app-header-v2 .brand-copy-v2{opacity:1;transform:none;animation:none}
+}
