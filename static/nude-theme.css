@@ -1,29 +1,29 @@
 /* ADA-M Nude Premium — identidade clara, acolhedora e consistente. */
 :root {
   color-scheme: light;
-  --bg: #F3EEE8;
-  --panel: #FBF8F4;
-  --panel2: #EFE7DF;
-  --text: #443A33;
-  --muted: #897B70;
-  --accent: #A88976;
-  --border: #DED3C9;
-  --nude-deep: #80695A;
-  --nude-soft: #E8DCD1;
-  --nude-highlight: #F7F1EB;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+  --nude-deep: #70513F;
+  --nude-soft: #E2D1C0;
+  --nude-highlight: #F5EDE4;
 }
 html { background: var(--bg); }
 body, body.supreme-mode {
   color-scheme: light !important;
   background: var(--bg) !important;
   color: var(--text) !important;
-  --bg: #F3EEE8;
-  --panel: #FBF8F4;
-  --panel2: #EFE7DF;
-  --text: #443A33;
-  --muted: #897B70;
-  --accent: #A88976;
-  --border: #DED3C9;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
 }
 body.supreme-mode { background-image: none !important; }
 body.supreme-mode .app { filter: none !important; }
@@ -67,14 +67,14 @@ body.supreme-mode .assistant {
 }
 body.supreme-mode .user {
   background: var(--nude-soft) !important;
-  border-color: #D8C8BA !important;
-  color: #443A33 !important;
+  border-color: #C7B19D !important;
+  color: #34271F !important;
 }
-body.supreme-mode .error { color: #895D52 !important; border-color: #D8BFB2 !important; }
+body.supreme-mode .error { color: #74483B !important; border-color: #C9AA96 !important; }
 body.supreme-mode .assistant-content pre { background: #EEE7E0 !important; border-color: var(--border) !important; color: var(--text) !important; }
-body.supreme-mode .assistant-content :not(pre) > code { background: #EDE4DB !important; color: #655247 !important; }
+body.supreme-mode .assistant-content :not(pre) > code { background: #EDE4DB !important; color: #594638 !important; }
 body.supreme-mode .assistant-content a,
-body.supreme-mode .web-sources a { color: #80695A !important; }
+body.supreme-mode .web-sources a { color: #70513F !important; }
 body.supreme-mode .web-sources { border-color: var(--border) !important; }
 
 /* Composer: campo claro e botões em taupe sólido */
@@ -88,22 +88,22 @@ body.supreme-mode .input-wrap {
   box-shadow: 0 5px 20px rgba(83,62,45,.07) !important;
 }
 body.supreme-mode .input-wrap:focus-within {
-  border-color: #B69B87 !important;
+  border-color: #A88970 !important;
   box-shadow: 0 0 0 3px rgba(168,137,118,.13) !important;
 }
 body.supreme-mode #prompt { color: var(--text) !important; }
-body.supreme-mode #prompt::placeholder { color: #9B8D82 !important; }
+body.supreme-mode #prompt::placeholder { color: #79695D !important; }
 body.supreme-mode #send,
 body.supreme-mode button:not(.sidebar-share):not(.sidebar-title):not(.sidebar-delete):not(.sidebar-close):not(.live-end-button) {
   background-color: var(--accent);
-  color: #FFFDFB;
+  color: #FFFCF8;
 }
 body.supreme-mode #send {
-  background: #A88976 !important;
+  background: #80604C !important;
   color: #fff !important;
   box-shadow: none !important;
 }
-body.supreme-mode #send:disabled { background: #C9BDB3 !important; color: #F8F4EF !important; }
+body.supreme-mode #send:disabled { background: #B8A99B !important; color: #F8F2EB !important; }
 body.supreme-mode .tool-btn,
 body.supreme-mode .quick button,
 body.supreme-mode .sidebar-toggle,
@@ -119,21 +119,21 @@ body.supreme-mode .quick button:hover,
 body.supreme-mode .sidebar-toggle:hover { background: var(--panel2) !important; }
 body.supreme-mode #voice-button { background: transparent !important; color: var(--nude-deep) !important; }
 body.supreme-mode #voice-button:hover { background: var(--panel2) !important; }
-body.supreme-mode #voice-button.voice-active { color: #80695A !important; background: #EDE1D6 !important; box-shadow: 0 0 0 2px #D9C7B8 !important; }
+body.supreme-mode #voice-button.voice-active { color: #70513F !important; background: #E9DCCE !important; box-shadow: 0 0 0 2px #D8C2AD !important; }
 body.supreme-mode #livekit-voice-button {
-  background: #E8DCD1 !important;
-  color: #705B4D !important;
-  border: 1px solid #D6C5B7 !important;
+  background: #E2D1C0 !important;
+  color: #5B4434 !important;
+  border: 1px solid #CDB8A5 !important;
   box-shadow: none !important;
 }
 body.supreme-mode #livekit-voice-button:hover:not(:disabled),
 body.supreme-mode #livekit-voice-button.livekit-active {
-  background: #D9C7B8 !important;
-  color: #57463B !important;
-  border-color: #C5AE9D !important;
+  background: #D8C2AD !important;
+  color: #493528 !important;
+  border-color: #B89E88 !important;
   box-shadow: none !important;
 }
-body.supreme-mode #livekit-voice-button.livekit-active::after { background: #80695A !important; box-shadow: 0 0 0 3px rgba(128,105,90,.12) !important; }
+body.supreme-mode #livekit-voice-button.livekit-active::after { background: #70513F !important; box-shadow: 0 0 0 3px rgba(128,105,90,.12) !important; }
 body.supreme-mode .hint,
 body.supreme-mode #livekit-voice-status { color: var(--muted) !important; }
 
@@ -150,13 +150,13 @@ body.supreme-mode .sidebar-close { color: var(--text) !important; }
 body.supreme-mode .sidebar-item.active,
 body.supreme-mode .sidebar-item:hover,
 body.supreme-mode .sidebar-new:hover { background: var(--panel2) !important; border-color: var(--border) !important; }
-body.supreme-mode .sidebar-delete:hover { background: #EEE3DA !important; color: #80695A !important; }
+body.supreme-mode .sidebar-delete:hover { background: #E9DCCE !important; color: #70513F !important; }
 body.supreme-mode .sidebar-clear-all {
-  color: #80695A !important;
-  border-color: #D8C8BA !important;
-  background: #F5EEE8 !important;
+  color: #70513F !important;
+  border-color: #C7B19D !important;
+  background: #F3E9DE !important;
 }
-body.supreme-mode .sidebar-clear-all:hover { background: #EDE1D6 !important; border-color: #CBB7A7 !important; }
+body.supreme-mode .sidebar-clear-all:hover { background: #E9DCCE !important; border-color: #BFA58F !important; }
 body.supreme-mode .sidebar-backdrop { background: rgba(65,49,38,.22) !important; }
 
 /* Caixas, diálogos, campos e seletores */
@@ -181,12 +181,12 @@ body.supreme-mode .image-studio-body textarea,
 body.supreme-mode .image-studio-body select,
 body.supreme-mode .ada-dev-create input,
 body.supreme-mode .ada-dev-create textarea {
-  background: #FFFDFB !important;
+  background: #FFFCF8 !important;
   color: var(--text) !important;
   border-color: var(--border) !important;
 }
 body.supreme-mode input::placeholder,
-body.supreme-mode textarea::placeholder { color: #A29387 !important; }
+body.supreme-mode textarea::placeholder { color: #78675A !important; }
 body.supreme-mode .github-head,
 body.supreme-mode .image-studio-head,
 body.supreme-mode .ada-dev-head,
@@ -195,14 +195,14 @@ body.supreme-mode .github-section { border-color: var(--border) !important; }
 body.supreme-mode .github-status,
 body.supreme-mode .ada-dev-status,
 body.supreme-mode .ada-dev-muted { background: var(--panel2) !important; border-color: var(--border) !important; color: var(--muted) !important; }
-body.supreme-mode .github-error { color: #895D52 !important; border-color: #D8BFB2 !important; }
+body.supreme-mode .github-error { color: #74483B !important; border-color: #C9AA96 !important; }
 body.supreme-mode .tool-btn,
 body.supreme-mode .ada-dev-secondary { color: var(--text) !important; background: var(--panel2) !important; border-color: var(--border) !important; }
 body.supreme-mode .ada-dev-primary,
 body.supreme-mode .ada-dev-footer button:not(.secondary) {
-  background: #A88976 !important;
+  background: #80604C !important;
   color: #fff !important;
-  border: 1px solid #A88976 !important;
+  border: 1px solid #80604C !important;
   box-shadow: none !important;
 }
 body.supreme-mode .ada-dev-project,
@@ -214,19 +214,19 @@ body.supreme-mode .ada-preview-footer {
   border-color: var(--border) !important;
 }
 body.supreme-mode .ada-dev-project.selected,
-body.supreme-mode .ada-preview-actions button.active { background: #E8DCD1 !important; border-color: #CBB7A7 !important; color: #57463B !important; }
-body.supreme-mode .ada-dev-project-icon { background: #E8DCD1 !important; color: #80695A !important; }
-body.supreme-mode .ada-dev-project-delete { background: #F4ECE5 !important; color: #80695A !important; border-color: #D8C8BA !important; }
-body.supreme-mode .ada-dev-project-delete:hover { background: #E8DCD1 !important; }
+body.supreme-mode .ada-preview-actions button.active { background: #E2D1C0 !important; border-color: #BFA58F !important; color: #493528 !important; }
+body.supreme-mode .ada-dev-project-icon { background: #E2D1C0 !important; color: #70513F !important; }
+body.supreme-mode .ada-dev-project-delete { background: #EFE3D7 !important; color: #70513F !important; border-color: #C7B19D !important; }
+body.supreme-mode .ada-dev-project-delete:hover { background: #E2D1C0 !important; }
 body.supreme-mode .ada-dev-launch,
 body.supreme-mode .ada-dev-mode-toggle,
-body.supreme-mode .ada-dev-preview-launch { background: #E8DCD1 !important; color: #705B4D !important; border-color: #D6C5B7 !important; }
-body.supreme-mode .ada-preview-stage { background: #F4EFE9 !important; }
-body.supreme-mode .ada-preview-footer button { background: #A88976 !important; color: #fff !important; }
+body.supreme-mode .ada-dev-preview-launch { background: #E2D1C0 !important; color: #5B4434 !important; border-color: #CDB8A5 !important; }
+body.supreme-mode .ada-preview-stage { background: #F5EDE4 !important; }
+body.supreme-mode .ada-preview-footer button { background: #80604C !important; color: #fff !important; }
 
 /* Modo Live: mesmo nude do restante da interface, sem vermelho ou sombras pesadas */
 body.supreme-mode .live-experience {
-  background: #F3EEE8 !important;
+  background: #E9DED2 !important;
   color: var(--text) !important;
 }
 body.supreme-mode .live-brand,
@@ -238,27 +238,93 @@ body.supreme-mode .live-voice-label { color: var(--text) !important; }
 body.supreme-mode .live-visual,
 body.supreme-mode .live-experience[data-state="speaking"] .live-visual { filter: none !important; }
 body.supreme-mode .live-spectrum span {
-  background: linear-gradient(180deg, #E8DCD1 0%, #B69B87 48%, #80695A 52%, #D8C8BA 100%) !important;
+  background: linear-gradient(180deg, #E2D1C0 0%, #A88970 48%, #70513F 52%, #C7B19D 100%) !important;
   box-shadow: none !important;
 }
-body.supreme-mode .live-wave-glow { stroke: #B69B87 !important; }
-body.supreme-mode .live-wave-core { stroke: #80695A !important; }
+body.supreme-mode .live-wave-glow { stroke: #A88970 !important; }
+body.supreme-mode .live-wave-core { stroke: #70513F !important; }
 body.supreme-mode .live-experience[data-state="speaking"] .live-spectrum span { box-shadow: none !important; }
 body.supreme-mode .live-end-button {
-  background: #A88976 !important;
+  background: #80604C !important;
   color: #fff !important;
   border: 1px solid #9B7D69 !important;
   box-shadow: 0 5px 16px rgba(83,62,45,.12) !important;
 }
-body.supreme-mode .live-end-button:hover { background: #947664 !important; }
+body.supreme-mode .live-end-button:hover { background: #70513F !important; }
 body.supreme-mode .live-experience[data-state="error"] .live-visual { filter: grayscale(.2) !important; }
 
 /* Ajustes finais de acessibilidade e estados */
-body.supreme-mode :focus-visible { outline-color: #A88976 !important; }
-body.supreme-mode ::selection { background: #D9C7B8; color: #443A33; }
+body.supreme-mode :focus-visible { outline-color: #80604C !important; }
+body.supreme-mode ::selection { background: #D8C2AD; color: #34271F; }
 body.supreme-mode .seo-intro { background: var(--panel) !important; border-color: var(--border) !important; color: var(--muted) !important; }
 body.supreme-mode .seo-intro > summary { color: var(--text) !important; }
 body.supreme-mode .seo-intro[open] > summary { border-color: var(--border) !important; }
 @media (prefers-reduced-motion: reduce) {
   body.supreme-mode *, body.supreme-mode *::before, body.supreme-mode *::after { scroll-behavior: auto !important; }
+}
+
+
+/* Nude amarronzado refinado — contraste reforçado em todos os estados. */
+:root {
+  color-scheme: light;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+  --nude-deep: #70513F;
+  --nude-soft: #E2D1C0;
+  --nude-highlight: #F5EDE4;
+}
+body, body.supreme-mode {
+  color-scheme: light !important;
+  background: #E9DED2 !important;
+  color: #34271F !important;
+  --bg: #E9DED2;
+  --panel: #F8F2EB;
+  --panel2: #E5D8CA;
+  --text: #34271F;
+  --muted: #66564A;
+  --accent: #80604C;
+  --border: #CDBBAA;
+}
+body.supreme-mode :is(p, span, label, small, strong, b, em, li, summary, h1, h2, h3, h4, h5, h6, dt, dd, blockquote, figcaption, output) {
+  text-shadow: none !important;
+}
+body.supreme-mode :is(.muted, .hint, .subtitle, .header-edition, .header-status, .status, .brand-overline, .sidebar-section, .sidebar-empty, .ada-dev-note, .ada-preview-heading small, .ada-preview-footer span, #livekit-voice-status) {
+  color: #66564A !important;
+}
+body.supreme-mode :is(a, .brand-dash, .brand-monogram, .monogram-plus, .mode-badge, .web-sources a) {
+  color: #70513F !important;
+}
+body.supreme-mode :is(button, .tool-btn, .ada-dev-primary, .ada-preview-footer button, #send, .live-end-button) {
+  color: #FFFCF8 !important;
+  background-color: #80604C !important;
+  border-color: #80604C !important;
+}
+body.supreme-mode :is(button, .tool-btn, a, input, textarea, select, summary):focus-visible {
+  outline: 2px solid #70513F !important;
+  outline-offset: 2px;
+}
+body.supreme-mode input::placeholder,
+body.supreme-mode textarea::placeholder,
+body.supreme-mode #prompt::placeholder {
+  color: #79695D !important;
+  opacity: 1 !important;
+}
+body.supreme-mode :is(.assistant, .user, .bubble, .welcome, .chat-sidebar, dialog, .github-dialog, .ada-dev-dialog, .input-wrap) {
+  color: #34271F !important;
+}
+body.supreme-mode .sidebar-share { color: #3F5B42 !important; }
+body.supreme-mode .sidebar-share svg { color: #3F6A48 !important; }
+body.supreme-mode .error, body.supreme-mode .github-error { color: #74483B !important; }
+body.supreme-mode #send:disabled, body.supreme-mode button:disabled {
+  background: #D1C3B6 !important;
+  color: #594638 !important;
+  border-color: #C3B2A3 !important;
+}
+body.supreme-mode .live-spectrum span {
+  background: linear-gradient(180deg,#E2D1C0 0%,#A88970 48%,#70513F 52%,#D8C2AD 100%) !important;
 }
