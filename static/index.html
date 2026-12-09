@@ -696,7 +696,48 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
     }
   </style>
 
-  <link rel="stylesheet" href="/static/dev-agent.css?v=ada-dev-agent-20261129-v2">
+  <link rel="stylesheet" href="/static/dev-agent.css?v=ada-brand-reveal-20261209-v3">
+  <style id="ada-brand-reveal-critical">
+    /* Revelação da marca: o texto surge deslizando por trás do ícone fixo. */
+    .app-header-v2 > .brand-logo {
+      position: relative !important;
+      z-index: 2 !important;
+      flex: 0 0 43px;
+    }
+    .app-header-v2 > .brand-copy-v2 {
+      position: relative !important;
+      z-index: 1 !important;
+      flex: 0 1 auto;
+      min-width: 0;
+      margin-left: -16px !important;
+      padding-left: 16px !important;
+      overflow: hidden;
+      opacity: 0;
+      transform: translateX(-22px);
+      animation: ada-brand-reveal-critical 950ms cubic-bezier(.2,.78,.22,1) 120ms both !important;
+      will-change: transform, opacity;
+    }
+    @keyframes ada-brand-reveal-critical {
+      0% { opacity: 0; transform: translateX(-22px); }
+      58% { opacity: .78; }
+      100% { opacity: 1; transform: translateX(0); }
+    }
+    @media (max-width: 520px) {
+      .app-header-v2 > .brand-logo { flex-basis: 43px; }
+      .app-header-v2 > .brand-copy-v2 {
+        margin-left: -16px !important;
+        padding-left: 16px !important;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .app-header-v2 > .brand-copy-v2 {
+        opacity: 1;
+        transform: none;
+        animation: none !important;
+        will-change: auto;
+      }
+    }
+  </style>
 </head>
 <body class="supreme-mode">
   <aside class="chat-sidebar" id="chat-sidebar" aria-label="Menu e histórico de conversas">
