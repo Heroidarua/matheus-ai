@@ -23,7 +23,9 @@ MAX_EVENT_FIELD = 700
 _INTENT = re.compile(
     r"\b(?:osint|investigue|investigar|investiga[cç][aã]o|reconhecimento|"
     r"subdom[ií]nios?|infraestrutura|mapear\s+(?:o\s+)?dom[ií]nio|"
-    r"an[aá]lise\s+(?:do\s+)?(?:dom[ií]nio|ip)|footprint)\b",
+    r"an[aá]lise\s+(?:do\s+)?(?:dom[ií]nio|ip)|"
+    r"pesquise\s+(?:os?\s+)?(?:dom[ií]nio|subdom[ií]nios?|infraestrutura|informa[cç][oõ]es\s+t[eé]cnicas)|"
+    r"busque\s+(?:subdom[ií]nios?|infraestrutura)|mapeie\s+(?:o\s+)?dom[ií]nio|footprint)\b",
     re.IGNORECASE,
 )
 _DOMAIN = re.compile(
