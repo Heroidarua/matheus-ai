@@ -21,13 +21,13 @@ MAX_EVENTS = 80
 MAX_EVENT_FIELD = 700
 
 _INTENT = re.compile(
-    r"\\b(?:osint|investigue|investigar|investiga[cç][aã]o|reconhecimento|"
-    r"subdom[ií]nios?|infraestrutura|mapear\\s+(?:o\\s+)?dom[ií]nio|"
-    r"an[aá]lise\\s+(?:do\\s+)?(?:dom[ií]nio|ip)|footprint)\\b",
+    r"\b(?:osint|investigue|investigar|investiga[cç][aã]o|reconhecimento|"
+    r"subdom[ií]nios?|infraestrutura|mapear\s+(?:o\s+)?dom[ií]nio|"
+    r"an[aá]lise\s+(?:do\s+)?(?:dom[ií]nio|ip)|footprint)\b",
     re.IGNORECASE,
 )
 _DOMAIN = re.compile(
-    r"(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}\\.?$"
+    r"(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}\.?$"
 )
 
 
@@ -70,7 +70,7 @@ def is_spiderfoot_request(message: str) -> bool:
     if not _INTENT.search(text):
         return False
     candidates = re.findall(
-        r"(?i)(?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,63}|(?<![\\w.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w.])",
+        r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
         text,
     )
     for candidate in candidates:
