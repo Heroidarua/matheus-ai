@@ -35,6 +35,7 @@ def test_reject_non_public_or_non_host_targets(target):
 def test_osint_intent_requires_public_target():
     assert is_spiderfoot_request("Investigue o domínio example.com")
     assert is_spiderfoot_request("Faça uma análise OSINT de 8.8.8.8")
+    assert is_spiderfoot_request("Pesquise os subdomínios de example.com")
     assert not is_spiderfoot_request("Investigue a história da internet")
     assert not is_spiderfoot_request("Pesquise notícias sobre example.com")
 
