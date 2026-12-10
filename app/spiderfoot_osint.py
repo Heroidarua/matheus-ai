@@ -16,6 +16,8 @@ import httpx
 
 SPIDERFOOT_URL = os.getenv("SPIDERFOOT_URL", "http://127.0.0.1:5001").strip().rstrip("/")
 SPIDERFOOT_ENABLED = os.getenv("SPIDERFOOT_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+SPIDERFOOT_USERNAME = os.getenv("SPIDERFOOT_USERNAME", "").strip()
+SPIDERFOOT_PASSWORD = os.getenv("SPIDERFOOT_PASSWORD", "")
 SCAN_TIMEOUT = max(30, min(int(os.getenv("SPIDERFOOT_SCAN_TIMEOUT", "180")), 300))
 MAX_EVENTS = 80
 MAX_EVENT_FIELD = 700
@@ -34,8 +36,8 @@ _DOMAIN = re.compile(
 
 
 def is_spiderfoot_configured() -> bool:
-    """True only when explicitly enabled and the API points to loopback."""
-    if not SPIDERFOOT_ENABLED:
+    """True only when enabled, authenticated, and the API points to loopback."""
+    if not SPIDERFOOT_ENABLED or not SPIDERFOOT_USERNAME or not SPIDERFOOT_PASSWORD:
         return False
     parsed = urlparse(SPIDERFOOT_URL)
     try:
@@ -108,11 +110,12 @@ async def run_spiderfoot_scan(target: str) -> dict:
     if not is_spiderfoot_configured():
         return {
             "ok": False,
-            "error": "SpiderFoot não está habilitado ou sua API não está vinculada ao loopback. Configure SPIDERFOOT_ENABLED=true e mantenha o serviço em 127.0.0.1.",
+            "error": "SpiderFoot não está habilitado, autenticado ou sua API não está vinculada ao loopback. Configure SPIDERFOOT_ENABLED, SPIDERFOOT_USERNAME e SPIDERFOOT_PASSWORD e mantenha o serviço em 127.0.0.1.",
         }
 
     timeout = httpx.Timeout(12.0, connect=3.0)
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as client:
+    auth = httpx.DigestAuth(SPIDERFOOT_USERNAME, SPIDERFOOT_PASSWORD)
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, auth=auth) as client:
         try:
             started = await client.get(
                 SPIDERFOOT_URL + "/startscan",
@@ -135,52 +138,51 @@ async def run_spiderfoot_scan(target: str) -> dict:
 
             status_data = []
             deadline = asyncio.get_running_loop().time() + SCAN_TIMEOUT
-            async with httpx.AsyncClient(timeout=timeout, follow_redirects=False) as poll_client:
-                while asyncio.get_running_loop().time() < deadline:
-                    status_response = await poll_client.get(
-                        SPIDERFOOT_URL + "/scanstatus", params={"id": scan_id}
-                    )
-                    status_response.raise_for_status()
-                    status_data = status_response.json()
-                    if isinstance(status_data, list) and len(status_data) > 5:
-                        status = str(status_data[5])
-                        if status in {"FINISHED", "ERROR-FAILED", "ABORTED", "ABORT-REQUESTED"}:
-                            break
-                    await asyncio.sleep(2)
-                else:
-                    return {
-                        "ok": False,
-                        "scan_id": scan_id,
-                        "status": str(status_data[5]) if len(status_data) > 5 else "UNKNOWN",
-                        "error": f"A investigação excedeu o limite de {SCAN_TIMEOUT} segundos. O registro permanece no SpiderFoot.",
-                    }
-
-                status = str(status_data[5]) if len(status_data) > 5 else "UNKNOWN"
-                if status != "FINISHED":
-                    return {"ok": False, "scan_id": scan_id, "status": status, "error": "SpiderFoot não concluiu a investigação com sucesso."}
-
-                results_response = await poll_client.get(
-                    SPIDERFOOT_URL + "/scaneventresults", params={"id": scan_id}
+            while asyncio.get_running_loop().time() < deadline:
+                status_response = await client.get(
+                    SPIDERFOOT_URL + "/scanstatus", params={"id": scan_id}
                 )
-                results_response.raise_for_status()
-                raw_events = results_response.json()
-                if not isinstance(raw_events, list):
-                    return {"ok": False, "scan_id": scan_id, "status": status, "error": "Formato inesperado nos resultados do SpiderFoot."}
-
-                events = []
-                for row in raw_events[:MAX_EVENTS]:
-                    if isinstance(row, list):
-                        events.append([str(value)[:MAX_EVENT_FIELD] if value is not None else "" for value in row[:11]])
+                status_response.raise_for_status()
+                status_data = status_response.json()
+                if isinstance(status_data, list) and len(status_data) > 5:
+                    status = str(status_data[5])
+                    if status in {"FINISHED", "ERROR-FAILED", "ABORTED", "ABORT-REQUESTED"}:
+                        break
+                await asyncio.sleep(2)
+            else:
                 return {
-                    "ok": True,
-                    "engine": "SpiderFoot OSS",
+                    "ok": False,
                     "scan_id": scan_id,
-                    "target": clean_target,
-                    "status": status,
-                    "total_events": len(raw_events),
-                    "returned_events": len(events),
-                    "events": events,
-                    "note": "Varredura passiva. Cada evento mantém a ordem de campos retornada pelo endpoint JSON do SpiderFoot; consulte o painel local para a visualização completa.",
+                    "status": str(status_data[5]) if len(status_data) > 5 else "UNKNOWN",
+                    "error": f"A investigação excedeu o limite de {SCAN_TIMEOUT} segundos. O registro permanece no SpiderFoot.",
                 }
+
+            status = str(status_data[5]) if len(status_data) > 5 else "UNKNOWN"
+            if status != "FINISHED":
+                return {"ok": False, "scan_id": scan_id, "status": status, "error": "SpiderFoot não concluiu a investigação com sucesso."}
+
+            results_response = await client.get(
+                SPIDERFOOT_URL + "/scaneventresults", params={"id": scan_id}
+            )
+            results_response.raise_for_status()
+            raw_events = results_response.json()
+            if not isinstance(raw_events, list):
+                return {"ok": False, "scan_id": scan_id, "status": status, "error": "Formato inesperado nos resultados do SpiderFoot."}
+
+            events = []
+            for row in raw_events[:MAX_EVENTS]:
+                if isinstance(row, list):
+                    events.append([str(value)[:MAX_EVENT_FIELD] if value is not None else "" for value in row[:11]])
+            return {
+                "ok": True,
+                "engine": "SpiderFoot OSS",
+                "scan_id": scan_id,
+                "target": clean_target,
+                "status": status,
+                "total_events": len(raw_events),
+                "returned_events": len(events),
+                "events": events,
+                "note": "Varredura passiva. Cada evento mantém a ordem de campos retornada pelo endpoint JSON do SpiderFoot; consulte o painel local para a visualização completa.",
+            }
         except (httpx.HTTPError, ValueError, TypeError) as exc:
             return {"ok": False, "error": f"Falha ao consultar SpiderFoot ({type(exc).__name__}). Verifique o serviço local e seus logs."}
