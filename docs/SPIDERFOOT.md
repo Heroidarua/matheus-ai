@@ -29,16 +29,22 @@ Se o usuário/grupo da ADA-M no servidor tiverem nomes diferentes de ada:ada-app
 
 ## Configurar autenticação Digest
 
-Gere uma senha aleatória e grave-a no arquivo de autenticação do SpiderFoot e em um arquivo de ambiente exclusivo da ADA-M. O exemplo abaixo não imprime a senha:
+Gere uma senha aleatória e grave-a no arquivo de autenticação do SpiderFoot e no arquivo de ambiente da ADA-M. O exemplo abaixo não imprime a senha:
 
 ```bash
 SPIDERFOOT_PASS="$(openssl rand -hex 32)"
-printf 'ada-m:%s\\n' "$SPIDERFOOT_PASS" > /var/lib/spiderfoot/.spiderfoot/passwd
+printf 'ada-m:%s\n' "$SPIDERFOOT_PASS" > /var/lib/spiderfoot/.spiderfoot/passwd
 chown ada:ada-app /var/lib/spiderfoot/.spiderfoot/passwd
 chmod 640 /var/lib/spiderfoot/.spiderfoot/passwd
 
 umask 077
-printf 'SPIDERFOOT_USERNAME=ada-m\\nSPIDERFOOT_PASSWORD=%s\\n' "$SPIDERFOOT_PASS" > /etc/ada-m-spiderfoot.env
+{
+  printf 'SPIDERFOOT_ENABLED=true\n'
+  printf 'SPIDERFOOT_URL=http://127.0.0.1:5001\n'
+  printf 'SPIDERFOOT_SCAN_TIMEOUT=180\n'
+  printf 'SPIDERFOOT_USERNAME=ada-m\n'
+  printf 'SPIDERFOOT_PASSWORD=%s\n' "$SPIDERFOOT_PASS"
+} > /etc/ada-m-spiderfoot.env
 chown root:ada-app /etc/ada-m-spiderfoot.env
 chmod 640 /etc/ada-m-spiderfoot.env
 unset SPIDERFOOT_PASS
@@ -48,19 +54,10 @@ O serviço SpiderFoot lê o arquivo `passwd` e ativa HTTP Digest. O processo ADA
 
 ## Habilitar na ADA-M
 
-Adicione ao arquivo de ambiente carregado por ada-m.service:
-
-```ini
-SPIDERFOOT_ENABLED=true
-SPIDERFOOT_URL=http://127.0.0.1:5001
-SPIDERFOOT_SCAN_TIMEOUT=180
-SPIDERFOOT_USERNAME=ada-m
-SPIDERFOOT_PASSWORD=<senha gerada no passo anterior>
-```
-
-Prefira carregar as duas variáveis de credencial por `/etc/ada-m-spiderfoot.env`, em vez de duplicar a senha em outro arquivo. Depois de configurar e testar a autenticação, reinicie a ADA-M:
+Adicione `EnvironmentFile=/etc/ada-m-spiderfoot.env` como uma diretiva adicional na seção `[Service]` da unidade ADA-M (por exemplo, em um drop-in criado com `systemctl edit ada-m.service`). Não duplique as variáveis de credencial em outro arquivo. Depois de conferir a unidade e testar a autenticação, reinicie a ADA-M:
 
 ```bash
+systemctl daemon-reload
 systemctl restart ada-m.service
 systemctl status ada-m.service --no-pager
 ```
