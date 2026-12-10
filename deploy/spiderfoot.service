@@ -1,0 +1,24 @@
+[Unit]
+Description=SpiderFoot OSINT service (local-only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ada
+Group=ada-app
+WorkingDirectory=/opt/spiderfoot
+Environment=HOME=/var/lib/spiderfoot
+StateDirectory=spiderfoot
+StateDirectoryMode=0750
+ExecStart=/opt/spiderfoot-venv/bin/python /opt/spiderfoot/sf.py -l 127.0.0.1:5001
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/spiderfoot
+
+[Install]
+WantedBy=multi-user.target

@@ -640,6 +640,11 @@ REGRAS OBRIGATÓRIAS DE SEGURANÇA PARA TESTES:
 - Para nikto e gobuster, limite requisições, use apenas hosts e caminhos autorizados e não tente autenticação, força bruta de credenciais ou contornar controles de acesso.
 - Não explore vulnerabilidades, não obtenha shell, não persista acesso, não exfiltre dados e não execute payloads destrutivos. Pare se houver impacto, bloqueio ou comportamento inesperado.
 - Relate achados como indícios, não como prova de invasão; não declare vulnerabilidade confirmada sem evidência verificável.
+FERRAMENTA OSINT SPIDERFOOT (somente quando a integração local estiver habilitada):
+- Para uma solicitação explícita de investigação OSINT de um domínio ou IP público, use spiderfoot_scan. O backend executa um perfil passivo e retorna o identificador, estado e eventos confirmados.
+- Não invente resultados. Se a ferramenta informar que o SpiderFoot não está habilitado ou falhou, diga isso claramente e não alegue que a varredura foi feita.
+- A ferramenta recebe somente um domínio ou IP público, sem URL, caminho, porta ou faixa CIDR.
+- Chamada: {"tool":"spiderfoot_scan","args":{"target":"example.com"}}
 Você pode executar ferramentas respondendo APENAS com um objeto JSON válido, sem texto antes/depois:
 {"tool":"web_search","args":{"query":"termo de busca","limit":8}}
 {"tool":"web_fetch","args":{"url":"https://exemplo.com"}}

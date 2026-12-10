@@ -36,6 +36,7 @@ from pypdf import PdfReader
 from app.text_encoding import decode_text_bytes
 from app.security_guard import is_sensitive_internal_config_request, SENSITIVE_REQUEST_REPLY
 from app.research_engine import build_search_query, classify_research_topic, has_explicit_date_filter, is_relevant_result, rank_results, _contains_requested_period
+from app.spiderfoot_osint import is_spiderfoot_configured, is_spiderfoot_request, normalize_spiderfoot_target, run_spiderfoot_scan
 from app.news_metadata import extract_article_metadata
 from app.google_search import google_grounded_search
 from app.google_workspace import router as google_workspace_router
@@ -2054,7 +2055,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
 
 def parse_tool_call(reply: str):
     """Extrai e valida uma chamada JSON de ferramenta permitida."""
-    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file"})
+    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file", "spiderfoot_scan"})
     if call is None:
         return None
     args = call.arguments
@@ -2066,6 +2067,12 @@ def parse_tool_call(reply: str):
         return "web_search", {"query": str(args["query"])[:400], "limit": limit}
     if call.name == "web_fetch" and args.get("url"):
         return "web_fetch", {"url": normalize_tool_url(args["url"])[:2000]}
+    if call.name == "spiderfoot_scan" and args.get("target"):
+        try:
+            target = normalize_spiderfoot_target(args["target"])
+        except ValueError:
+            return None
+        return "spiderfoot_scan", {"target": target}
     if call.name == "calculate" and args.get("expression"):
         return "calculate", {"expression": str(args["expression"])[:300]}
     if call.name == "create_file":
@@ -2450,8 +2457,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         )
     admin_install_tools_requested = is_admin_install_tools_request(last_user_message)
     security_audit_requested = is_security_audit_request(last_user_message)
+    spiderfoot_request = is_spiderfoot_request(last_user_message)
     authorized_security_audit = is_terminal_task(last_user_message) and security_audit_requested
-    agent_mode_active = request.mode == "agente" or is_agent_task(last_user_message) or is_browser_task(last_user_message) or is_terminal_task(last_user_message) or admin_install_tools_requested or security_audit_requested or resume_agent_job
+    agent_mode_active = request.mode == "agente" or is_agent_task(last_user_message) or is_browser_task(last_user_message) or is_terminal_task(last_user_message) or admin_install_tools_requested or security_audit_requested or spiderfoot_request or resume_agent_job
     terminal_task = is_terminal_task(last_user_message) or admin_install_tools_requested or resume_agent_job
     terminal_required = requires_terminal_execution(
         last_user_message,
@@ -2500,6 +2508,19 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         )
     if agent_mode_active or file_creation_requested:
         system_prompt += "\n\n" + AGENT_TOOLS_SPEC
+        if spiderfoot_request:
+            if is_spiderfoot_configured():
+                system_prompt += (
+                    "\n\nINVESTIGAÇÃO OSINT COM SPIDERFOOT: o usuário pediu explicitamente uma investigação de domínio/IP. "
+                    "Use spiderfoot_scan com o alvo identificado na mensagem. A execução é passiva e pode levar alguns minutos. "
+                    "Depois, interprete somente os eventos retornados; diferencie achados, ausência de dados e falhas. "
+                    "Não declare a investigação concluída antes de receber status FINISHED e resultados."
+                )
+            else:
+                system_prompt += (
+                    "\n\nSPIDERFOOT NÃO CONFIGURADO: a solicitação parece uma investigação OSINT, mas o serviço local não está habilitado. "
+                    "Não chame spiderfoot_scan nem afirme que executou uma varredura. Informe a indisponibilidade e, se útil, use web_search para pesquisa pública comum."
+                )
         if BROWSER_SERVICE_ENABLED:
             system_prompt += (
                 "\n\nNAVEGADOR CHROMIUM DISPONÍVEL: use a ferramenta browser para abrir páginas, "
@@ -3539,6 +3560,15 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 for item in result.get("results", []):
                     if item["url"] not in {s.get("url") for s in sources}:
                         sources.append(item)
+            elif name == "spiderfoot_scan":
+                loop_status["status"] = "Investigando com SpiderFoot…"
+                result = await run_spiderfoot_scan(args["target"])
+                events.append({
+                    "step": step_count, "tool": "spiderfoot_scan",
+                    "target": args["target"], "ok": bool(result.get("ok")),
+                    "scan_id": result.get("scan_id"), "status": result.get("status"),
+                    "total_events": result.get("total_events"),
+                })
             elif name == "calculate":
                 loop_status["status"] = "Calculando…"
                 result = {"ok": True, "result": calcular_seguro(args["expression"])}
