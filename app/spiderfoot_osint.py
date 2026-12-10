@@ -36,7 +36,18 @@ def is_spiderfoot_configured() -> bool:
     if not SPIDERFOOT_ENABLED:
         return False
     parsed = urlparse(SPIDERFOOT_URL)
-    return parsed.scheme == "http" and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+    try:
+        port = parsed.port
+    except ValueError:
+        return False
+    return (
+        parsed.scheme == "http"
+        and parsed.hostname in {"127.0.0.1", "localhost", "::1"}
+        and port in {None, 5001}
+        and parsed.path in {"", "/"}
+        and not parsed.username
+        and not parsed.password
+    )
 
 
 def normalize_spiderfoot_target(value: str) -> str:
@@ -46,7 +57,11 @@ def normalize_spiderfoot_target(value: str) -> str:
         raise ValueError("Informe um domínio ou IP público válido.")
     candidate = raw if "://" in raw else "//" + raw
     parsed = urlparse(candidate)
-    if parsed.username or parsed.password or parsed.port or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("Porta inválida no alvo.") from exc
+    if parsed.username or parsed.password or port or parsed.path not in ("", "/") or parsed.query or parsed.fragment:
         raise ValueError("Informe somente o domínio ou IP, sem caminho, porta ou credenciais.")
     host = (parsed.hostname or "").rstrip(".").lower()
     if not host:
