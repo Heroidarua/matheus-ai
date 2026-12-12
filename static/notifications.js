@@ -10,6 +10,7 @@
   overlay.innerHTML = '<section class="ada-chat-broadcast-card" role="dialog" aria-modal="true" aria-labelledby="ada-chat-broadcast-title" aria-describedby="ada-chat-broadcast-body"><div class="ada-chat-broadcast-kicker">MENSAGEM OFICIAL ADA-M</div><h2 id="ada-chat-broadcast-title"></h2><p id="ada-chat-broadcast-body" class="ada-chat-broadcast-body"></p><time></time><button type="button" class="ada-chat-broadcast-confirm">Entendi</button></section>';
   document.body.append(overlay);
 
+  const kicker = overlay.querySelector('.ada-chat-broadcast-kicker');
   const title = overlay.querySelector('h2');
   const body = overlay.querySelector('.ada-chat-broadcast-body');
   const time = overlay.querySelector('time');
@@ -31,6 +32,8 @@
 
   function open(message) {
     active = message;
+    overlay.dataset.kind = message.kind || 'info';
+    kicker.textContent = message.kind === 'important' ? 'AVISO IMPORTANTE ADA-M' : message.kind === 'maintenance' ? 'MANUTENÇÃO ADA-M' : message.kind === 'update' ? 'NOVIDADE ADA-M' : 'MENSAGEM OFICIAL ADA-M';
     title.textContent = message.title || 'Comunicado ADA-M';
     body.textContent = message.body || '';
     time.textContent = message.created_at
