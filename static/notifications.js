@@ -165,7 +165,7 @@
   let chatBroadcastBusy = false;
 
   async function refreshChatBroadcasts() {
-    if (chatBroadcastBusy || document.hidden || activeChatBroadcast) return;
+    if (chatBroadcastBusy || document.hidden || activeChatBroadcast || !modal.hidden) return;
     chatBroadcastBusy = true;
     try {
       const response = await api('/api/chat/broadcasts');
