@@ -292,7 +292,7 @@ async def chat_broadcasts_list(request: Request) -> dict[str, Any]:
                     LEFT JOIN ada_m_chat_broadcast_reads r
                       ON r.broadcast_id=b.id AND r.owner_id=%s
                     WHERE r.owner_id IS NULL
-                    ORDER BY b.id ASC LIMIT 20
+                    ORDER BY CASE WHEN b.kind='important' THEN 0 ELSE 1 END, b.id DESC LIMIT 20
                 """, (owner,))
                 rows = cur.fetchall()
         return {"messages": [{
