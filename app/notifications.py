@@ -47,6 +47,11 @@ class AnnouncementCreate(BaseModel):
     url: str = Field(default="/", max_length=500)
     kind: str = Field(default="info", pattern="^(info|maintenance|update|important)$")
 
+class ChatBroadcastCreate(BaseModel):
+    title: str = Field(min_length=2, max_length=100)
+    body: str = Field(min_length=2, max_length=2000)
+    kind: str = Field(default="info", pattern="^(info|maintenance|update|important)$")
+
 
 def _database():
     url = os.getenv("DATABASE_URL", "").strip()
@@ -95,6 +100,24 @@ def _ensure(cur) -> None:
             owner_id TEXT NOT NULL,
             read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
             PRIMARY KEY(announcement_id, owner_id)
+        )
+    """)
+    # Mural do chat independente de Web Push.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS ada_m_chat_broadcasts (
+            id BIGSERIAL PRIMARY KEY,
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            kind TEXT NOT NULL DEFAULT 'info',
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS ada_m_chat_broadcast_reads (
+            broadcast_id BIGINT NOT NULL REFERENCES ada_m_chat_broadcasts(id) ON DELETE CASCADE,
+            owner_id TEXT NOT NULL,
+            read_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY(broadcast_id, owner_id)
         )
     """)
 
@@ -252,6 +275,95 @@ async def announcement_mark_read(announcement_id: int, request: Request) -> dict
     finally:
         conn.close()
     return {"read": True}
+
+
+
+@router.get("/api/chat/broadcasts")
+async def chat_broadcasts_list(request: Request) -> dict[str, Any]:
+    owner = _owner(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("""
+                    SELECT b.id,b.title,b.body,b.kind,b.created_at
+                    FROM ada_m_chat_broadcasts b
+                    LEFT JOIN ada_m_chat_broadcast_reads r
+                      ON r.broadcast_id=b.id AND r.owner_id=%s
+                    WHERE r.owner_id IS NULL
+                    ORDER BY b.id ASC LIMIT 20
+                """, (owner,))
+                rows = cur.fetchall()
+        return {"messages": [{
+            "id": row[0], "title": row[1], "body": row[2], "kind": row[3],
+            "created_at": row[4].astimezone(timezone.utc).isoformat(),
+        } for row in rows]}
+    finally:
+        conn.close()
+
+
+@router.post("/api/chat/broadcasts/{broadcast_id}/read")
+async def chat_broadcast_mark_read(broadcast_id: int, request: Request) -> dict[str, bool]:
+    owner = _owner(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("""
+                    INSERT INTO ada_m_chat_broadcast_reads(broadcast_id,owner_id)
+                    SELECT id,%s FROM ada_m_chat_broadcasts WHERE id=%s
+                    ON CONFLICT DO NOTHING
+                """, (owner, broadcast_id))
+    finally:
+        conn.close()
+    return {"read": True}
+
+
+@router.get("/api/admin/chat")
+async def admin_chat_page() -> FileResponse:
+    return FileResponse(os.path.join(STATIC_DIR, "admin-chat.html"), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/admin/chat/history")
+async def admin_chat_history(request: Request) -> dict[str, Any]:
+    _admin(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("""
+                    SELECT id,title,body,kind,created_at
+                    FROM ada_m_chat_broadcasts ORDER BY id DESC LIMIT 100
+                """)
+                rows = cur.fetchall()
+        return {"messages": [{
+            "id": row[0], "title": row[1], "body": row[2], "kind": row[3],
+            "created_at": row[4].astimezone(timezone.utc).isoformat(),
+        } for row in rows]}
+    finally:
+        conn.close()
+
+
+@router.post("/api/admin/chat/send")
+async def admin_chat_send(data: ChatBroadcastCreate, request: Request) -> dict[str, Any]:
+    _admin(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("""
+                    INSERT INTO ada_m_chat_broadcasts(title,body,kind)
+                    VALUES(%s,%s,%s) RETURNING id,created_at
+                """, (data.title.strip(), data.body.strip(), data.kind))
+                row = cur.fetchone()
+        return {"id": row[0], "created_at": row[1].astimezone(timezone.utc).isoformat(),
+                "published": True, "delivery": "Os chats consultarão este comunicado automaticamente."}
+    finally:
+        conn.close()
 
 
 @router.get("/api/admin/notifications")
