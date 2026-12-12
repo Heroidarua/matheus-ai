@@ -1,12 +1,55 @@
-.ada-notify-launcher{position:fixed;right:16px;bottom:92px;z-index:8500;width:46px;height:46px;border:1px solid var(--border,#d8c9bc);border-radius:50%;background:var(--panel,#fffaf5);color:var(--text,#30251f);box-shadow:0 5px 18px #3c281b22;display:grid;place-items:center;cursor:pointer}.ada-notify-launcher svg{width:20px;height:20px}.ada-notify-count{position:absolute;right:-3px;top:-3px;min-width:17px;height:17px;padding:0 3px;border-radius:99px;background:#9a6845;color:#fff;font:700 10px/17px system-ui;text-align:center}.ada-notify-panel{position:fixed;right:14px;bottom:148px;z-index:8501;width:min(360px,calc(100vw - 28px));max-height:min(70vh,560px);overflow:auto;background:var(--panel,#fffaf5);color:var(--text,#30251f);border:1px solid var(--border,#d8c9bc);border-radius:16px;box-shadow:0 12px 38px #30201630;padding:16px}.ada-notify-panel[hidden],.ada-announcement-overlay[hidden]{display:none}.ada-notify-head{display:flex;align-items:center;justify-content:space-between;gap:12px}.ada-notify-head h2{font-size:16px;margin:0}.ada-notify-close,.ada-notify-action{border:1px solid var(--border,#d8c9bc);border-radius:9px;background:transparent;color:inherit;padding:8px 10px;cursor:pointer}.ada-notify-action{background:#856044;color:white;border-color:#856044;width:100%;margin:12px 0}.ada-notify-status{font-size:12px;color:var(--muted,#78685d);margin:10px 0}.ada-notify-item{padding:12px 0;border-top:1px solid var(--border,#d8c9bc);cursor:pointer}.ada-notify-item strong{display:block;font-size:13px}.ada-notify-item p{font-size:12px;line-height:1.45;margin:5px 0}.ada-notify-item small{font-size:10px;color:var(--muted,#78685d)}.ada-notify-item.unread strong:after{content:' •';color:#9a6845}.ada-announcement-overlay{position:fixed;inset:0;z-index:10050;display:grid;place-items:center;padding:22px;background:rgba(25,18,14,.58);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}.ada-announcement-modal{position:relative;width:min(460px,100%);max-height:min(78vh,680px);overflow:auto;padding:30px 26px 24px;border:1px solid var(--border,#d8c9bc);border-radius:22px;background:var(--panel,#fffaf5);color:var(--text,#30251f);box-shadow:0 24px 80px #160d0870;animation:ada-announcement-in .22s ease-out}.ada-announcement-kicker{margin:0 38px 13px 0;color:#986d4c;font-size:10px;font-weight:800;letter-spacing:.16em}.ada-announcement-modal h2{margin:0 34px 12px 0;color:var(--text,#30251f);font-size:clamp(20px,5vw,25px);line-height:1.2;font-weight:750}.ada-announcement-modal p{margin:0;color:var(--text,#30251f);font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}.ada-announcement-date{display:block;margin-top:18px;color:var(--muted,#78685d);font-size:11px}.ada-announcement-x{position:absolute;top:16px;right:16px;width:34px;height:34px;border:1px solid var(--border,#d8c9bc);border-radius:50%;background:transparent;color:inherit;font-size:22px;line-height:1;cursor:pointer}.ada-announcement-confirm{display:block;width:100%;margin-top:24px;padding:12px 18px;border:0;border-radius:12px;background:#856044;color:#fff;font-size:14px;font-weight:700;cursor:pointer}.ada-announcement-confirm:disabled{opacity:.6;cursor:wait}.ada-announcement-open{overflow:hidden}@keyframes ada-announcement-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}@media(max-width:520px){.ada-notify-launcher{right:12px;bottom:88px}.ada-notify-panel{right:10px;bottom:142px}.ada-announcement-overlay{padding:16px}.ada-announcement-modal{padding:26px 20px 20px;border-radius:18px}}@media(prefers-reduced-motion:reduce){.ada-announcement-modal{animation:none}}
-/* Comunicados do painel administrativo exibidos dentro do chat. */
-.ada-chat-broadcast-overlay{position:fixed;inset:0;z-index:10060;display:grid;place-items:center;padding:20px;background:rgba(25,18,14,.62);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
-.ada-chat-broadcast-overlay[hidden]{display:none}
-.ada-chat-broadcast-card{box-sizing:border-box;width:min(480px,100%);max-height:min(80vh,700px);overflow:auto;padding:30px 26px 24px;border:1px solid var(--border,#d8c9bc);border-radius:22px;background:var(--panel,#fffaf5);color:var(--text,#30251f);box-shadow:0 24px 80px #160d0870;animation:ada-announcement-in .22s ease-out}
-.ada-chat-broadcast-kicker{margin-bottom:14px;color:#986d4c;font-size:10px;font-weight:800;letter-spacing:.16em}
-.ada-chat-broadcast-card h2{margin:0 0 12px;font-size:clamp(20px,5vw,25px);line-height:1.2}
-.ada-chat-broadcast-body{margin:0;font-size:14px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere}
-.ada-chat-broadcast-card time{display:block;margin-top:18px;color:var(--muted,#78685d);font-size:11px}
-.ada-chat-broadcast-card button{display:block;width:100%;margin-top:24px;padding:12px 18px;border:0;border-radius:12px;background:#856044;color:#fff;font-size:14px;font-weight:700;cursor:pointer}
-.ada-chat-broadcast-card button:disabled{opacity:.6;cursor:wait}
-@media(max-width:520px){.ada-chat-broadcast-overlay{padding:16px}.ada-chat-broadcast-card{padding:26px 20px 20px;border-radius:18px}}
+/* Avisos oficiais do painel ADA-M: camada isolada, sem interferir no layout do chat. */
+.ada-chat-broadcast-overlay{
+  position:fixed; inset:0; z-index:20000;
+  display:flex; align-items:center; justify-content:center;
+  box-sizing:border-box; padding:20px;
+  background:rgba(25,18,14,.62);
+  -webkit-backdrop-filter:blur(6px); backdrop-filter:blur(6px);
+}
+.ada-chat-broadcast-overlay[hidden]{display:none!important}
+.ada-chat-broadcast-card{
+  box-sizing:border-box; position:relative;
+  width:min(460px,100%); max-height:min(78dvh,680px);
+  overflow:auto; margin:auto; padding:28px 24px 22px;
+  border:1px solid #dfd2c5; border-radius:20px;
+  background:#fffaf5; color:#30251f;
+  box-shadow:0 22px 70px rgba(22,13,8,.32);
+  font-family:inherit; text-align:left;
+}
+.ada-chat-broadcast-kicker{
+  margin:0 0 13px; color:#986d4c;
+  font-size:10px; line-height:1.4; font-weight:800;
+  letter-spacing:.15em; text-transform:uppercase;
+}
+.ada-chat-broadcast-card h2{
+  margin:0 0 12px; color:#30251f;
+  font-size:clamp(19px,5vw,24px); line-height:1.25;
+  font-weight:750; overflow-wrap:anywhere;
+}
+.ada-chat-broadcast-body{
+  margin:0; color:#493a30; font-size:14px;
+  line-height:1.65; white-space:pre-wrap; overflow-wrap:anywhere;
+}
+.ada-chat-broadcast-card time{
+  display:block; margin-top:18px; color:#78685d;
+  font-size:11px; line-height:1.4;
+}
+.ada-chat-broadcast-confirm{
+  display:block; width:100%; min-height:44px; margin:22px 0 0;
+  padding:12px 18px; border:0; border-radius:11px;
+  background:#856044; color:#fff; font:700 14px/1.3 inherit;
+  cursor:pointer;
+}
+.ada-chat-broadcast-confirm:disabled{opacity:.6;cursor:wait}
+body.ada-chat-broadcast-open{overflow:hidden}
+@media(max-width:520px){
+  .ada-chat-broadcast-overlay{padding:16px}
+  .ada-chat-broadcast-card{padding:24px 19px 19px;border-radius:17px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .ada-chat-broadcast-card{animation:ada-chat-broadcast-enter .18s ease-out}
+  @keyframes ada-chat-broadcast-enter{
+    from{opacity:0;transform:translateY(8px)}
+    to{opacity:1;transform:translateY(0)}
+  }
+}
