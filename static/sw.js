@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ada-m-pwa-v13-red-plus';
+const CACHE_NAME = 'ada-m-pwa-v14-push';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',
@@ -52,4 +52,36 @@ self.addEventListener('fetch', event => {
       }))
     );
   }
+});
+
+self.addEventListener('push', event => {
+  let data = {};
+  try { data = event.data ? event.data.json() : {}; } catch (_) {}
+  const title = String(data.title || 'Aviso da ADA-M').slice(0, 100);
+  const body = String(data.body || 'Você recebeu um novo comunicado.').slice(0, 500);
+  const target = typeof data.url === 'string' && data.url.startsWith('/') ? data.url : '/';
+  event.waitUntil(self.registration.showNotification(title, {
+    body,
+    icon: '/static/ada-m-icon.svg?v=13',
+    badge: '/static/ada-m-icon.svg?v=13',
+    tag: data.id ? 'ada-m-announcement-' + data.id : 'ada-m-announcement',
+    data: { url: target, id: data.id || null },
+    renotify: false
+  }));
+});
+
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const target = event.notification.data && event.notification.data.url;
+  const url = new URL(typeof target === 'string' && target.startsWith('/') ? target : '/', self.location.origin).href;
+  event.waitUntil((async () => {
+    const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    for (const client of clientsList) {
+      if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+        await client.navigate(url);
+        return client.focus();
+      }
+    }
+    if (self.clients.openWindow) return self.clients.openWindow(url);
+  })());
 });
