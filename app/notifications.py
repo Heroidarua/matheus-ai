@@ -321,6 +321,50 @@ async def chat_broadcast_mark_read(broadcast_id: int, request: Request) -> dict[
     return {"read": True}
 
 
+@router.post("/api/admin/chat/{broadcast_id}/republish")
+async def admin_chat_republish(broadcast_id: int, request: Request) -> dict[str, Any]:
+    """Cria uma nova publicação a partir de uma mensagem existente."""
+    _admin(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("""
+                    INSERT INTO ada_m_chat_broadcasts(title,body,kind)
+                    SELECT title,body,kind FROM ada_m_chat_broadcasts WHERE id=%s
+                    RETURNING id,created_at
+                """, (broadcast_id,))
+                row = cur.fetchone()
+                if row is None:
+                    raise HTTPException(status_code=404, detail="Mensagem não encontrada.")
+        return {
+            "id": row[0],
+            "created_at": row[1].astimezone(timezone.utc).isoformat(),
+            "published": True,
+            "delivery": "A mensagem foi publicada novamente para todos os usuários.",
+        }
+    finally:
+        conn.close()
+
+
+@router.delete("/api/admin/chat/{broadcast_id}")
+async def admin_chat_delete(broadcast_id: int, request: Request) -> dict[str, bool]:
+    """Remove permanentemente uma publicação e seus recibos de leitura."""
+    _admin(request)
+    conn = _database()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("DELETE FROM ada_m_chat_broadcasts WHERE id=%s RETURNING id", (broadcast_id,))
+                if cur.fetchone() is None:
+                    raise HTTPException(status_code=404, detail="Mensagem não encontrada.")
+        return {"deleted": True}
+    finally:
+        conn.close()
+
+
 @router.get("/api/admin/chat")
 async def admin_chat_page() -> FileResponse:
     return FileResponse(os.path.join(STATIC_DIR, "admin-chat.html"), headers={"Cache-Control": "no-store"})
