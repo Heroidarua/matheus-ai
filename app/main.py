@@ -61,6 +61,7 @@ from app.long_term_memory import (
     storage_status as long_term_memory_storage_status,
 )
 from app.live_voice import router as live_voice_router
+from app.notifications import router as notifications_router
 from app.api_reverse_engineer import analyze_har, generate_python_client
 
 # Rate limiting: 10 requests por minuto por IP
@@ -199,6 +200,7 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     return response
 app.include_router(live_voice_router)
+app.include_router(notifications_router)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.getenv("GITHUB_SESSION_SECRET") or secrets.token_urlsafe(48),
