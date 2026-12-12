@@ -1,21 +1,117 @@
 <!doctype html>
-<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#F3EEE8"><title>Painel Administrativo | ADA-M</title>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F3EEE8">
+<title>Painel Administrativo | ADA-M</title>
 <link rel="stylesheet" href="/static/nude-theme.css?v=nude-brown-20261209-v4">
 <style>
-*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg,#f3eee8);color:var(--text,#30251f);font-family:Inter,system-ui,sans-serif}main{width:min(820px,calc(100% - 28px));margin:30px auto}.panel{margin:16px 0;padding:22px;border:1px solid var(--border,#dfd2c5);border-radius:18px;background:var(--panel,#fffaf5);box-shadow:0 8px 28px #5a3a2010}h1{font-size:24px;margin:12px 0 6px}h2{font-size:18px;margin:0 0 12px}.muted{color:var(--muted,#78685d);font-size:13px}label{display:block;margin:14px 0 6px;font-size:13px;font-weight:650}input,textarea,select{width:100%;padding:12px;border:1px solid var(--border,#dfd2c5);border-radius:10px;background:var(--surface,#fff);color:var(--text,#30251f);font:inherit}textarea{min-height:140px;resize:vertical}button{margin-top:14px;padding:12px 16px;border:0;border-radius:10px;background:#856044;color:white;font-weight:700;cursor:pointer}button:disabled{opacity:.55;cursor:wait}.hidden{display:none!important}.status{margin-top:12px;font-size:13px;white-space:pre-wrap}.item{padding:14px 0;border-bottom:1px solid var(--border)}.item:last-child{border:0}.item strong{display:block}.item p{white-space:pre-wrap;overflow-wrap:anywhere}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}
-</style></head><body><main>
-<a class="muted" href="/">← Voltar para ADA-M</a><div class="top"><div><h1>Painel Administrativo</h1><p class="muted">Publique mensagens exibidas dentro do chat dos usuários, sem depender do Push.</p></div><a class="muted" href="/api/admin/notifications">Central de Push</a></div>
-<section class="panel" id="login-panel"><h2>Acesso administrativo</h2><form id="login-form"><label for="password">Senha administrativa</label><input id="password" type="password" autocomplete="current-password" required maxlength="512"><button>Entrar</button></form><div class="status" id="login-status" role="status"></div></section>
-<section id="dashboard" class="hidden"><section class="panel top"><div><strong>Comunicados do chat</strong><p class="muted">Cada usuário recebe a mensagem no chat até confirmá-la.</p></div><button class="secondary" id="logout">Sair</button></section>
-<section class="panel"><h2>Nova mensagem para os usuários</h2><form id="send-form"><label for="title">Título</label><input id="title" maxlength="100" required placeholder="Ex.: Novidade na ADA-M"><label for="body">Mensagem</label><textarea id="body" maxlength="2000" required placeholder="Escreva a mensagem que aparecerá no centro do chat..."></textarea><label for="kind">Categoria</label><select id="kind"><option value="info">Informativo</option><option value="update">Novidade</option><option value="maintenance">Manutenção</option><option value="important">Importante</option></select><button id="send-button">Publicar no chat de todos os usuários</button></form><div class="status" id="send-status" role="status"></div></section>
-<section class="panel"><h2>Histórico de mensagens</h2><div id="history" class="muted">Carregando...</div></section></section></main>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:var(--bg,#f3eee8);color:var(--text,#30251f);font-family:Inter,system-ui,sans-serif}
+main{width:min(900px,calc(100% - 28px));margin:28px auto}
+.panel{margin:16px 0;padding:22px;border:1px solid var(--border,#dfd2c5);border-radius:18px;background:var(--panel,#fffaf5);box-shadow:0 8px 28px #5a3a2010}
+h1{font-size:24px;margin:12px 0 6px}h2{font-size:18px;margin:0 0 12px}
+.muted{color:var(--muted,#78685d);font-size:13px}
+label{display:block;margin:14px 0 6px;font-size:13px;font-weight:650}
+input,textarea,select{width:100%;padding:12px;border:1px solid var(--border,#dfd2c5);border-radius:10px;background:var(--surface,#fff);color:var(--text,#30251f);font:inherit}
+textarea{min-height:130px;resize:vertical}
+button{padding:10px 14px;border:0;border-radius:10px;background:#856044;color:white;font:700 13px inherit;cursor:pointer}
+button:disabled{opacity:.55;cursor:wait}
+.hidden{display:none!important}
+.status{margin-top:12px;font-size:13px;white-space:pre-wrap}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}
+.danger{background:#9c453c;color:#fff}
+.notice{padding:11px 13px;border-radius:10px;background:#f2e6d9;color:#68482f;font-size:12px;line-height:1.5;margin-top:12px}
+.item{padding:16px 0;border-bottom:1px solid var(--border)}
+.item:last-child{border:0}
+.item-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.item strong{font-size:14px;overflow-wrap:anywhere}
+.item p{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5;font-size:13px}
+.tag{display:inline-flex;padding:4px 8px;border-radius:99px;background:#eee3d8;color:#735238;font-size:10px;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.tag.important{background:#f8e1d8;color:#963d2d}
+.item-meta{display:block;margin-top:8px}
+.item-actions button{font-size:12px;padding:9px 11px}
+@media(max-width:520px){main{margin:16px auto}.panel{padding:17px}.item-actions button{flex:1 1 calc(50% - 8px)}}
+</style>
+</head>
+<body>
+<main>
+<a class="muted" href="/">← Voltar para ADA-M</a>
+<div class="top"><div><h1>Painel Administrativo</h1><p class="muted">Gerencie os comunicados exibidos dentro do chat dos usuários.</p></div><a class="muted" href="/api/admin/notifications">Central de Push</a></div>
+<section class="panel" id="login-panel">
+<h2>Acesso administrativo</h2>
+<form id="login-form"><label for="password">Senha administrativa</label><input id="password" type="password" autocomplete="current-password" required maxlength="512"><button type="submit">Entrar</button></form>
+<div class="status" id="login-status" role="status"></div>
+</section>
+<section id="dashboard" class="hidden">
+<section class="panel top"><div><strong>Comunicados do chat</strong><p class="muted">Publicações aparecem no chat até o usuário confirmar que leu.</p></div><button class="secondary" id="logout" type="button">Sair</button></section>
+<section class="panel" id="composer">
+<h2 id="form-heading">Nova mensagem</h2>
+<form id="send-form">
+<label for="title">Título</label><input id="title" maxlength="100" required placeholder="Ex.: Novidade na ADA-M">
+<label for="body">Mensagem</label><textarea id="body" maxlength="2000" required placeholder="Escreva a mensagem que aparecerá no centro do chat..."></textarea>
+<label for="kind">Nível de atenção</label>
+<select id="kind">
+<option value="info">Normal — informativo</option>
+<option value="update">Novidade — atualização</option>
+<option value="maintenance">Manutenção — serviço</option>
+<option value="important">Importante — destaque visual</option>
+</select>
+<div class="notice">Dica: use “Importante” para destacar avisos relevantes. A mensagem será exibida em um modal centralizado; evite publicar repetidamente em sequência.</div>
+<div class="actions"><button id="send-button" type="submit">Publicar no chat de todos</button><button id="clear-form" class="secondary" type="button">Limpar formulário</button></div>
+</form>
+<div class="status" id="send-status" role="status"></div>
+</section>
+<section class="panel"><div class="top"><h2>Histórico de mensagens</h2><button type="button" class="secondary" id="refresh">Atualizar lista</button></div><div id="history" class="muted">Carregando...</div></section>
+</section>
+</main>
 <script>
 const $=id=>document.getElementById(id);
 async function api(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Falha na solicitação.');return d;}
-function dashboard(){ $('login-panel').classList.add('hidden');$('dashboard').classList.remove('hidden');refresh();}
-async function refresh(){try{const d=await api('/api/admin/chat/history');$('history').replaceChildren();if(!d.messages.length){$('history').textContent='Nenhuma mensagem publicada ainda.';return;}d.messages.forEach(m=>{const e=document.createElement('article');e.className='item';const t=document.createElement('strong');t.textContent=m.title;const p=document.createElement('p');p.textContent=m.body;const meta=document.createElement('small');meta.className='muted';meta.textContent=m.kind+' · '+new Date(m.created_at).toLocaleString('pt-BR');e.append(t,p,meta);$('history').append(e);});}catch(e){$('history').textContent=e.message;}}
+const labels={info:'Informativo',update:'Novidade',maintenance:'Manutenção',important:'Importante'};
+function setDraft(message){$('title').value=message.title||'';$('body').value=message.body||'';$('kind').value=message.kind||'info';$('form-heading').textContent='Editar cópia da mensagem';$('send-button').textContent='Publicar como nova mensagem';$('send-status').textContent='Cópia carregada no formulário. Edite o texto e publique quando estiver pronto.';$('composer').scrollIntoView({behavior:'smooth',block:'start'});$('title').focus();}
+function dashboard(){$('login-panel').classList.add('hidden');$('dashboard').classList.remove('hidden');refresh();}
+async function refresh(){
+  $('history').textContent='Carregando histórico...';
+  try{
+    const d=await api('/api/admin/chat/history');
+    $('history').replaceChildren();
+    if(!d.messages.length){$('history').textContent='Nenhuma mensagem publicada ainda.';return;}
+    d.messages.forEach(m=>{
+      const e=document.createElement('article');e.className='item';
+      const head=document.createElement('div');head.className='item-head';
+      const t=document.createElement('strong');t.textContent=m.title;
+      const tag=document.createElement('span');tag.className='tag'+(m.kind==='important'?' important':'');tag.textContent=labels[m.kind]||'Informativo';
+      head.append(t,tag);
+      const p=document.createElement('p');p.textContent=m.body;
+      const meta=document.createElement('small');meta.className='muted item-meta';meta.textContent='ID '+m.id+' · '+new Date(m.created_at).toLocaleString('pt-BR');
+      const actions=document.createElement('div');actions.className='actions item-actions';
+      const duplicate=document.createElement('button');duplicate.type='button';duplicate.className='secondary';duplicate.textContent='Editar cópia';duplicate.addEventListener('click',()=>setDraft(m));
+      const republish=document.createElement('button');republish.type='button';republish.textContent='Publicar novamente';republish.addEventListener('click',async()=>{
+        if(!confirm('Publicar novamente “'+m.title+'”? Todos os usuários receberão uma nova cópia do aviso.'))return;
+        republish.disabled=true;
+        try{const result=await api('/api/admin/chat/'+encodeURIComponent(m.id)+'/republish',{method:'POST'});$('send-status').textContent='Mensagem publicada novamente. Novo ID: '+result.id+'.';await refresh();}
+        catch(err){alert(err.message);}finally{republish.disabled=false;}
+      });
+      const remove=document.createElement('button');remove.type='button';remove.className='danger';remove.textContent='Apagar';remove.addEventListener('click',async()=>{
+        if(!confirm('Apagar permanentemente esta mensagem? Ela deixará de ser entregue aos usuários que ainda não a receberam.'))return;
+        remove.disabled=true;
+        try{await api('/api/admin/chat/'+encodeURIComponent(m.id),{method:'DELETE'});$('send-status').textContent='Mensagem apagada.';await refresh();}
+        catch(err){alert(err.message);remove.disabled=false;}
+      });
+      actions.append(duplicate,republish,remove);e.append(head,p,meta,actions);$('history').append(e);
+    });
+  }catch(e){$('history').textContent=e.message;}
+}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('login-status').textContent='Verificando...';try{await api('/api/admin/notifications/login',{method:'POST',body:JSON.stringify({password:$('password').value})});dashboard();}catch(err){$('login-status').textContent=err.message;}});
-$('send-form').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('Publicar esta mensagem no chat de todos os usuários?'))return;const b=$('send-button');b.disabled=true;$('send-status').textContent='Publicando...';try{const d=await api('/api/admin/chat/send',{method:'POST',body:JSON.stringify({title:$('title').value,body:$('body').value,kind:$('kind').value})});$('send-status').textContent='Mensagem publicada. ID: '+d.id+'. Os chats a receberão na próxima consulta automática.';$('send-form').reset();await refresh();}catch(err){$('send-status').textContent=err.message;}finally{b.disabled=false;}});
+$('send-form').addEventListener('submit',async e=>{e.preventDefault();if(!confirm('Publicar esta mensagem no chat de todos os usuários?'))return;const b=$('send-button');b.disabled=true;$('send-status').textContent='Publicando...';try{const d=await api('/api/admin/chat/send',{method:'POST',body:JSON.stringify({title:$('title').value,body:$('body').value,kind:$('kind').value})});$('send-status').textContent='Mensagem publicada. ID: '+d.id+'. Os chats a receberão na próxima consulta automática.';$('send-form').reset();$('form-heading').textContent='Nova mensagem';$('send-button').textContent='Publicar no chat de todos';await refresh();}catch(err){$('send-status').textContent=err.message;}finally{b.disabled=false;}});
+$('clear-form').addEventListener('click',()=>{$('send-form').reset();$('form-heading').textContent='Nova mensagem';$('send-button').textContent='Publicar no chat de todos';$('send-status').textContent='';});
+$('refresh').addEventListener('click',refresh);
 $('logout').addEventListener('click',async()=>{try{await api('/api/admin/notifications/logout',{method:'POST'});}finally{location.reload();}});
 api('/api/admin/chat/history').then(dashboard).catch(()=>{});
-</script></body></html>
+</script>
+</body>
+</html>
