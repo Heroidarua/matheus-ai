@@ -151,6 +151,63 @@
     }
   }
 
+  // Mural administrativo do chat, independente de inscrição Push/Service Worker.
+  const chatBroadcastOverlay = document.createElement('div');
+  chatBroadcastOverlay.className = 'ada-chat-broadcast-overlay';
+  chatBroadcastOverlay.hidden = true;
+  chatBroadcastOverlay.innerHTML = '<section class="ada-chat-broadcast-card" role="dialog" aria-modal="true" aria-labelledby="ada-chat-broadcast-title"><div class="ada-chat-broadcast-kicker">MENSAGEM OFICIAL ADA-M</div><h2 id="ada-chat-broadcast-title"></h2><p class="ada-chat-broadcast-body"></p><time></time><button type="button">Entendi</button></section>';
+  document.body.append(chatBroadcastOverlay);
+  const chatBroadcastTitle = chatBroadcastOverlay.querySelector('h2');
+  const chatBroadcastBody = chatBroadcastOverlay.querySelector('p');
+  const chatBroadcastTime = chatBroadcastOverlay.querySelector('time');
+  const chatBroadcastButton = chatBroadcastOverlay.querySelector('button');
+  let activeChatBroadcast = null;
+  let chatBroadcastBusy = false;
+
+  async function refreshChatBroadcasts() {
+    if (chatBroadcastBusy || document.hidden || activeChatBroadcast || !modal.hidden) return;
+    chatBroadcastBusy = true;
+    try {
+      const response = await api('/api/chat/broadcasts');
+      const next = (response.messages || [])[0];
+      if (!next) return;
+      activeChatBroadcast = next;
+      chatBroadcastTitle.textContent = next.title || 'Comunicado ADA-M';
+      chatBroadcastBody.textContent = next.body || '';
+      chatBroadcastTime.textContent = next.created_at ? new Date(next.created_at).toLocaleString('pt-BR') : '';
+      chatBroadcastOverlay.hidden = false;
+      document.body.classList.add('ada-announcement-open');
+      chatBroadcastButton.focus();
+    } catch (_) {
+      // Falhas transitórias serão recuperadas na próxima consulta.
+    } finally {
+      chatBroadcastBusy = false;
+    }
+  }
+
+  async function acknowledgeChatBroadcast() {
+    if (!activeChatBroadcast) return;
+    chatBroadcastButton.disabled = true;
+    try {
+      await api('/api/chat/broadcasts/' + encodeURIComponent(activeChatBroadcast.id) + '/read', { method: 'POST' });
+      activeChatBroadcast = null;
+      chatBroadcastOverlay.hidden = true;
+      document.body.classList.remove('ada-announcement-open');
+      await refreshChatBroadcasts();
+    } catch (_) {
+      chatBroadcastTime.textContent = 'Não foi possível confirmar. Tente novamente.';
+    } finally {
+      chatBroadcastButton.disabled = false;
+    }
+  }
+  chatBroadcastButton.addEventListener('click', acknowledgeChatBroadcast);
+  chatBroadcastOverlay.addEventListener('click', event => {
+    if (event.target === chatBroadcastOverlay) acknowledgeChatBroadcast();
+  });
+  refreshChatBroadcasts();
+  window.setInterval(refreshChatBroadcasts, 12000);
+  document.addEventListener('visibilitychange', refreshChatBroadcasts);
+
   async function init() {
     try {
       config = await api('/api/notifications/config');
