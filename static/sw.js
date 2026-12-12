@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ada-m-pwa-v14-push';
+const CACHE_NAME = 'ada-m-pwa-v15-announcement-modal';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',
@@ -59,29 +59,31 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch (_) {}
   const title = String(data.title || 'Aviso da ADA-M').slice(0, 100);
   const body = String(data.body || 'Você recebeu um novo comunicado.').slice(0, 500);
-  const target = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') && !data.url.includes(String.fromCharCode(92)) ? data.url : '/';
+  const id = Number.isSafeInteger(Number(data.id)) && Number(data.id) > 0 ? String(Number(data.id)) : '';
   event.waitUntil(self.registration.showNotification(title, {
     body,
     icon: '/static/ada-m-icon.svg?v=13',
     badge: '/static/ada-m-icon.svg?v=13',
-    tag: data.id ? 'ada-m-announcement-' + data.id : 'ada-m-announcement',
-    data: { url: target, id: data.id || null },
+    tag: id ? 'ada-m-announcement-' + id : 'ada-m-announcement',
+    data: { id },
     renotify: false
   }));
 });
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const target = event.notification.data && event.notification.data.url;
-  const url = new URL(typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.includes(String.fromCharCode(92)) ? target : '/', self.location.origin).href;
+  const id = event.notification.data && event.notification.data.id;
+  const target = new URL('/', self.location.origin);
+  if (id && /^\d+$/.test(String(id))) target.searchParams.set('adaAnnouncement', String(id));
+
   event.waitUntil((async () => {
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientsList) {
       if (client.url.startsWith(self.location.origin) && 'focus' in client) {
-        await client.navigate(url);
+        await client.navigate(target.href);
         return client.focus();
       }
     }
-    if (self.clients.openWindow) return self.clients.openWindow(url);
+    if (self.clients.openWindow) return self.clients.openWindow(target.href);
   })());
 });
