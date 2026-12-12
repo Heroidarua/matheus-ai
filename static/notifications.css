@@ -53,3 +53,22 @@ body.ada-chat-broadcast-open{overflow:hidden}
     to{opacity:1;transform:translateY(0)}
   }
 }
+
+/* Destaque visual adicional para comunicados classificados como importantes. */
+.ada-chat-broadcast-overlay[data-kind="important"] .ada-chat-broadcast-card{
+  border:2px solid #b65b43;
+  box-shadow:0 24px 78px rgba(110,43,28,.38);
+}
+.ada-chat-broadcast-overlay[data-kind="important"] .ada-chat-broadcast-kicker{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:6px 9px;border-radius:7px;
+  background:#f8e1d8;color:#963d2d;letter-spacing:.1em;
+}
+.ada-chat-broadcast-overlay[data-kind="important"] .ada-chat-broadcast-kicker:before{
+  content:"!";display:inline-grid;place-items:center;
+  width:15px;height:15px;border-radius:50%;
+  background:#963d2d;color:#fff;font-size:11px;letter-spacing:0;
+}
+.ada-chat-broadcast-overlay[data-kind="maintenance"] .ada-chat-broadcast-kicker{
+  color:#856044;
+}
