@@ -117,7 +117,7 @@ def _push_configured() -> bool:
 
 
 def _safe_target(value: str) -> bool:
-    return value.startswith("/") and not value.startswith("//") and "\\\\" not in value and not value.startswith("/\\\\")
+    return value.startswith("/") and not value.startswith("//") and chr(92) not in value
 
 
 def _validate_endpoint(endpoint: str) -> None:
