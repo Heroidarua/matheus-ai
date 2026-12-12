@@ -116,6 +116,10 @@ def _push_configured() -> bool:
     return bool(_VAPID_PRIVATE and _VAPID_PUBLIC)
 
 
+def _safe_target(value: str) -> bool:
+    return value.startswith("/") and not value.startswith("//") and "\\\\" not in value and not value.startswith("/\\\\")
+
+
 def _validate_endpoint(endpoint: str) -> None:
     parsed = urlparse(endpoint)
     host = (parsed.hostname or "").lower()
@@ -329,7 +333,7 @@ async def admin_notifications_send(data: AnnouncementCreate, request: Request) -
     _admin(request)
     if not _push_configured():
         raise HTTPException(status_code=503, detail="Configure as chaves VAPID antes de enviar.")
-    if not data.url.startswith("/") and not data.url.startswith("https://o00o.com.br/"):
+    if not _safe_target(data.url):
         raise HTTPException(status_code=400, detail="O destino deve ser uma página da ADA-M.")
     conn = _database()
     try:
@@ -347,9 +351,11 @@ async def admin_notifications_send(data: AnnouncementCreate, request: Request) -
             "id": announcement_id, "title": data.title.strip(), "body": data.body.strip(),
             "url": data.url, "kind": data.kind,
         }, ensure_ascii=False)
-        results = await asyncio.gather(*[
-            asyncio.to_thread(_send_one, sub, payload) for sub in subscriptions
-        ]) if subscriptions else []
+        semaphore = asyncio.Semaphore(12)
+        async def send_limited(sub):
+            async with semaphore:
+                return await asyncio.to_thread(_send_one, sub, payload)
+        results = await asyncio.gather(*(send_limited(sub) for sub in subscriptions)) if subscriptions else []
         sent = results.count("sent")
         failed = results.count("failed")
         expired_endpoints = [subscriptions[i]["endpoint"] for i, result in enumerate(results) if result == "expired"]
