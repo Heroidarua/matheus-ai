@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ada-m-pwa-v15-announcement-modal';
+const CACHE_NAME = 'ada-m-pwa-v16-live-announcements';
 const APP_SHELL = [
   '/',
   '/static/manifest.webmanifest',
@@ -60,14 +60,24 @@ self.addEventListener('push', event => {
   const title = String(data.title || 'Aviso da ADA-M').slice(0, 100);
   const body = String(data.body || 'Você recebeu um novo comunicado.').slice(0, 500);
   const id = Number.isSafeInteger(Number(data.id)) && Number(data.id) > 0 ? String(Number(data.id)) : '';
-  event.waitUntil(self.registration.showNotification(title, {
-    body,
-    icon: '/static/ada-m-icon.svg?v=13',
-    badge: '/static/ada-m-icon.svg?v=13',
-    tag: id ? 'ada-m-announcement-' + id : 'ada-m-announcement',
-    data: { id },
-    renotify: false
-  }));
+  event.waitUntil((async () => {
+    await self.registration.showNotification(title, {
+      body,
+      icon: '/static/ada-m-icon.svg?v=13',
+      badge: '/static/ada-m-icon.svg?v=13',
+      tag: id ? 'ada-m-announcement-' + id : 'ada-m-announcement',
+      data: { id },
+      renotify: false
+    });
+
+    // Se a ADA-M já estiver aberta, avisa a página sem exigir recarga ou clique.
+    if (id) {
+      const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+      for (const client of clientsList) {
+        client.postMessage({ type: 'ADA_ANNOUNCEMENT_PUSH', id });
+      }
+    }
+  })());
 });
 
 self.addEventListener('notificationclick', event => {

@@ -128,11 +128,12 @@
       if (options.showUnread && !modal.hidden) return;
       if (options.showUnread) {
         const params = new URLSearchParams(location.search);
-        const requestedId = params.get('adaAnnouncement');
+        const queryId = params.get('adaAnnouncement');
+        const requestedId = options.announcementId ? String(options.announcementId) : queryId;
         const selected = requestedId
           ? items.find(item => String(item.id) === requestedId)
           : items.find(item => !item.read);
-        if (requestedId) {
+        if (queryId) {
           params.delete('adaAnnouncement');
           const query = params.toString();
           historyReplace(query ? location.pathname + '?' + query + location.hash : location.pathname + location.hash);
@@ -216,6 +217,26 @@
     } finally {
       action.disabled = false;
     }
+  });
+
+  // Recebe o Push diretamente do Service Worker mesmo com o chat já aberto.
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', event => {
+      const data = event.data || {};
+      if (data.type === 'ADA_ANNOUNCEMENT_PUSH' && data.id) {
+        refresh({ showUnread: true, announcementId: data.id });
+      }
+    });
+  }
+
+  // Fallback para avisos enviados enquanto a página está em segundo plano
+  // ou quando o navegador não entrega a mensagem ao documento aberto.
+  window.setInterval(() => {
+    if (!document.hidden && modal.hidden) refresh({ showUnread: true });
+  }, 30000);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && modal.hidden) refresh({ showUnread: true });
   });
 
   init();
