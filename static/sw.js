@@ -59,7 +59,7 @@ self.addEventListener('push', event => {
   try { data = event.data ? event.data.json() : {}; } catch (_) {}
   const title = String(data.title || 'Aviso da ADA-M').slice(0, 100);
   const body = String(data.body || 'Você recebeu um novo comunicado.').slice(0, 500);
-  const target = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') && !data.url.includes('\\\\') ? data.url : '/';
+  const target = typeof data.url === 'string' && data.url.startsWith('/') && !data.url.startsWith('//') && !data.url.includes(String.fromCharCode(92)) ? data.url : '/';
   event.waitUntil(self.registration.showNotification(title, {
     body,
     icon: '/static/ada-m-icon.svg?v=13',
@@ -73,7 +73,7 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick', event => {
   event.notification.close();
   const target = event.notification.data && event.notification.data.url;
-  const url = new URL(typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.includes('\\\\') ? target : '/', self.location.origin).href;
+  const url = new URL(typeof target === 'string' && target.startsWith('/') && !target.startsWith('//') && !target.includes(String.fromCharCode(92)) ? target : '/', self.location.origin).href;
   event.waitUntil((async () => {
     const clientsList = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     for (const client of clientsList) {
