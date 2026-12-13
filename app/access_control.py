@@ -214,6 +214,8 @@ def login(data: Credentials, request: Request) -> dict[str, Any]:
                     raise HTTPException(status_code=401, detail="E-mail ou senha incorretos.")
                 if row[2] != "active":
                     raise HTTPException(status_code=403, detail="Esta conta está suspensa. Entre em contato com o administrador.")
+                ip = request.client.host if request.client else "unknown"
+                _ATTEMPTS.pop("login:" + ip, None)
                 cur.execute("""
                     INSERT INTO ada_m_account_sessions(companion_id,account_id)
                     VALUES(%s,%s) ON CONFLICT(companion_id) DO UPDATE SET account_id=EXCLUDED.account_id
