@@ -2254,6 +2254,10 @@ async def _request_chat_completion(client: httpx.AsyncClient, payload: dict[str,
 
 @app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(require_app_key)])
 async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
+    # Verifica a estrutura mínima da mensagem antes de consultar o banco de acesso.
+    last_user_message = next((content_as_text(m.content) for m in reversed(request.messages) if m.role == "user"), "")
+    if not last_user_message and isinstance(request.messages[-1].content, str):
+        raise HTTPException(status_code=400, detail="Envie uma mensagem ou anexe um arquivo.")
     # Controles de acesso antes de iniciar modelo, memória, busca ou ferramentas.
     require_chat_access(http_request)
     # Verifica rate limit
@@ -2266,7 +2270,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             status_code=503,
             detail="O provedor alternativo não está configurado corretamente no servidor.",
         )
-    last_user_message = next((content_as_text(m.content) for m in reversed(request.messages) if m.role == "user"), "")
     # Bloqueio determinístico antes do modelo, memória, busca ou ferramentas.
     # Quando o cliente solicita streaming, manter o protocolo SSE esperado pela interface.
     if is_sensitive_internal_config_request(last_user_message):
