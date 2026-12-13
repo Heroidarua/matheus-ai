@@ -272,9 +272,15 @@ def approve_pix_payment(payment_id: str, data: PaymentDecision, request: Request
                 account_id = row[0].strip()
                 cur.execute("UPDATE ada_m_pix_payments SET status='approved',admin_note=%s,decided_at=NOW(),decided_by='admin' WHERE id=%s", (data.note.strip(), payment_id))
                 cur.execute("""
+                    WITH anchor AS (
+                        SELECT GREATEST(COALESCE(MAX(expires_at),NOW()),NOW()) AS starts_at
+                        FROM ada_m_subscriptions
+                        WHERE account_id=%s AND status='active'
+                    )
                     INSERT INTO ada_m_subscriptions(account_id,status,starts_at,expires_at,payment_reference,admin_note)
-                    VALUES(%s,'active',NOW(),NOW() + INTERVAL '1 month',%s,%s)
-                """, (account_id, "pix:" + payment_id, "Pix aprovado manualmente. " + data.note.strip()))
+                    SELECT %s,'active',anchor.starts_at,anchor.starts_at + INTERVAL '1 month',%s,%s
+                    FROM anchor
+                """, (account_id, account_id, "pix:" + payment_id, "Pix aprovado manualmente. " + data.note.strip()))
         return {"approved": True, "payment_id": payment_id, "subscription": "active"}
     finally:
         conn.close()
