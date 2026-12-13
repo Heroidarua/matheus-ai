@@ -62,6 +62,7 @@ from app.long_term_memory import (
 )
 from app.live_voice import router as live_voice_router
 from app.notifications import router as notifications_router
+from app.access_control import router as access_control_router, require_chat_access
 from app.api_reverse_engineer import analyze_har, generate_python_client
 
 # Rate limiting: 10 requests por minuto por IP
@@ -201,6 +202,7 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 app.include_router(live_voice_router)
 app.include_router(notifications_router)
+app.include_router(access_control_router)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.getenv("GITHUB_SESSION_SECRET") or secrets.token_urlsafe(48),
@@ -2247,6 +2249,8 @@ async def _request_chat_completion(client: httpx.AsyncClient, payload: dict[str,
 
 @app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(require_app_key)])
 async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
+    # Controles de acesso antes de iniciar modelo, memória, busca ou ferramentas.
+    require_chat_access(http_request)
     # Verifica rate limit
     client_ip = http_request.client.host if http_request.client else "desconhecido"
     if not check_rate_limit(client_ip):
