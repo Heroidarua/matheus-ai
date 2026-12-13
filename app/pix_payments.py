@@ -231,7 +231,8 @@ def admin_pix_payments(request: Request, status: str = "pending") -> dict[str, A
 @router.get("/api/admin/pix/payments/{payment_id}/proof")
 def admin_pix_proof(payment_id: str, request: Request):
     _admin(request)
-    if not secrets.compare_digest(payment_id, payment_id) or len(payment_id) != 32:
+    import re
+    if not re.fullmatch(r"[a-f0-9]{32}", payment_id or ""):
         raise HTTPException(status_code=404, detail="Comprovante não encontrado.")
     conn = _db()
     try:
