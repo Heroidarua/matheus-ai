@@ -355,6 +355,11 @@ async def home() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/conta", include_in_schema=False)
+async def account_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "account.html", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/health")
 async def health() -> dict[str, str]:
     return {"status": "ok", "app": "ADA-M"}
