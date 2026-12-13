@@ -62,6 +62,8 @@ from app.long_term_memory import (
 )
 from app.live_voice import router as live_voice_router
 from app.notifications import router as notifications_router
+from app.access_control import router as access_control_router, require_chat_access
+from app.pix_payments import router as pix_payments_router
 from app.api_reverse_engineer import analyze_har, generate_python_client
 
 # Rate limiting: 10 requests por minuto por IP
@@ -201,6 +203,8 @@ async def security_headers_middleware(request: Request, call_next):
     return response
 app.include_router(live_voice_router)
 app.include_router(notifications_router)
+app.include_router(access_control_router)
+app.include_router(pix_payments_router)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.getenv("GITHUB_SESSION_SECRET") or secrets.token_urlsafe(48),
@@ -351,6 +355,11 @@ async def service_worker() -> FileResponse:
 async def home() -> FileResponse:
     # O HTML sempre revalida (ETag); o cache longo vale só para assets versionados.
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/conta", include_in_schema=False)
+async def account_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "account.html", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/health")
@@ -2247,6 +2256,12 @@ async def _request_chat_completion(client: httpx.AsyncClient, payload: dict[str,
 
 @app.post("/api/chat", response_model=ChatResponse, dependencies=[Depends(require_app_key)])
 async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
+    # Verifica a estrutura mínima da mensagem antes de consultar o banco de acesso.
+    last_user_message = next((content_as_text(m.content) for m in reversed(request.messages) if m.role == "user"), "")
+    if not last_user_message and isinstance(request.messages[-1].content, str):
+        raise HTTPException(status_code=400, detail="Envie uma mensagem ou anexe um arquivo.")
+    # Controles de acesso antes de iniciar modelo, memória, busca ou ferramentas.
+    require_chat_access(http_request)
     # Verifica rate limit
     client_ip = http_request.client.host if http_request.client else "desconhecido"
     if not check_rate_limit(client_ip):
@@ -2257,7 +2272,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             status_code=503,
             detail="O provedor alternativo não está configurado corretamente no servidor.",
         )
-    last_user_message = next((content_as_text(m.content) for m in reversed(request.messages) if m.role == "user"), "")
     # Bloqueio determinístico antes do modelo, memória, busca ou ferramentas.
     # Quando o cliente solicita streaming, manter o protocolo SSE esperado pela interface.
     if is_sensitive_internal_config_request(last_user_message):

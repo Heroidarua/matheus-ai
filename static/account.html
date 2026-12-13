@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#F3EEE8"><title>Minha conta | ADA-M</title>
+<link rel="stylesheet" href="/static/nude-theme.css?v=nude-brown-20261209-v4">
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:var(--bg,#f3eee8);color:var(--text,#30251f);font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;padding:20px}
+main{width:min(460px,100%)}.panel{padding:24px;border:1px solid var(--border);border-radius:18px;background:var(--panel);box-shadow:0 8px 28px #5a3a2010}
+h1{font-size:25px;margin:0 0 6px}p{color:var(--muted);font-size:13px;line-height:1.55}label{display:block;margin:14px 0 6px;font-size:13px;font-weight:650}
+input{width:100%;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit}
+button{padding:11px 14px;border:0;border-radius:10px;background:#856044;color:white;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+button.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions button{flex:1}
+.status{margin-top:14px;padding:12px;border-radius:10px;background:var(--panel2);font-size:13px;line-height:1.5;white-space:pre-wrap}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:12px}a{color:var(--text)}
+</style></head>
+<body><main>
+<a class="muted" href="/">← Voltar para ADA-M</a>
+<section class="panel" style="margin-top:14px">
+<h1>Minha conta</h1><p>Crie sua conta para associar sua sessão da ADA-M. A assinatura poderá ser liberada pela administração após a confirmação do pagamento.</p>
+<div id="account-state" class="status">Verificando conta...</div>
+<div id="auth-forms">
+<form id="login-form"><h2 style="font-size:16px;margin:20px 0 8px">Entrar</h2>
+<label for="login-email">E-mail</label><input id="login-email" type="email" autocomplete="email" required maxlength="254">
+<label for="login-password">Senha</label><input id="login-password" type="password" autocomplete="current-password" required minlength="10" maxlength="256">
+<div class="actions"><button type="submit">Entrar</button></div></form>
+<hr style="border:0;border-top:1px solid var(--border);margin:22px 0">
+<form id="register-form"><h2 style="font-size:16px;margin:0 0 8px">Criar conta</h2>
+<label for="register-email">E-mail</label><input id="register-email" type="email" autocomplete="email" required maxlength="254">
+<label for="register-password">Senha (mínimo de 10 caracteres)</label><input id="register-password" type="password" autocomplete="new-password" required minlength="10" maxlength="256">
+<div class="actions"><button type="submit">Criar conta</button></div></form></div>
+<div id="logout-area" class="actions hidden"><button class="secondary" id="logout-button" type="button">Sair da conta</button></div>
+<section id="pix-area" class="status" style="margin-top:16px">
+<h2 style="font-size:17px;margin:0 0 8px">Assinatura mensal — R$ 20,00</h2>
+<p id="pix-instructions">Carregando dados do Pix...</p>
+<label for="pix-key">Chave Pix</label><input id="pix-key" readonly>
+<div class="actions"><button type="button" id="copy-pix">Copiar chave Pix</button></div>
+<div id="pix-holder" class="muted"></div>
+<div id="payment-upload-area" class="hidden">
+<label for="pix-proof">Enviar comprovante (PDF, JPG, PNG ou WEBP — até 5 MB)</label>
+<input id="pix-proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
+<div class="actions"><button type="button" id="send-proof">Enviar comprovante</button></div>
+</div>
+<div id="payment-history" class="muted" style="margin-top:12px"></div>
+</section>
+<div id="status" class="status" role="status" aria-live="polite">A assinatura ainda não foi ativada.</div>
+</section></main>
+<script>
+const $=id=>document.getElementById(id);
+async function api(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Não foi possível concluir a solicitação.');return d;}
+function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Conta criada. O acesso pago será liberado após a confirmação do pagamento e aprovação administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
+async function loadPix(){try{const p=await api('/api/access/pix');$('pix-key').value=p.pix_key;$('pix-instructions').textContent=p.instructions;$('pix-holder').textContent=p.pix_holder?'Titular: '+p.pix_holder:'';}catch(e){$('pix-instructions').textContent=e.message;}}
+async function loadPayments(){try{const d=await api('/api/access/payments/me');$('payment-history').textContent=d.payments.length?'Pagamentos: '+d.payments.map(p=>({pending:'aguardando análise',approved:'aprovado',rejected:'rejeitado'}[p.status]+' — '+p.price)).join(' | '):'Nenhum comprovante enviado.';}catch(e){$('payment-history').textContent='';}}
+async function refresh(){try{const d=await api('/api/access/me');show(d);$('payment-upload-area').classList.toggle('hidden',!d.access?.authenticated||!!d.access?.paid_access);if(d.access?.authenticated)await loadPayments();}catch(e){$('account-state').textContent=e.message;}}
+$('login-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Entrando...';try{await api('/api/access/login',{method:'POST',body:JSON.stringify({email:$('login-email').value,password:$('login-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
+$('register-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Criando conta...';try{await api('/api/access/register',{method:'POST',body:JSON.stringify({email:$('register-email').value,password:$('register-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
+$('logout-button').addEventListener('click',async()=>{try{await api('/api/access/logout',{method:'POST'});await refresh();}catch(e){$('status').textContent=e.message;}});
+
+$('copy-pix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('pix-key').value);$('status').textContent='Chave Pix copiada.';}catch(e){$('pix-key').select();document.execCommand('copy');$('status').textContent='Chave Pix copiada.';}});
+$('send-proof').addEventListener('click',async()=>{const file=$('pix-proof').files[0];if(!file){$('status').textContent='Selecione o comprovante.';return;}const form=new FormData();form.append('proof',file);const b=$('send-proof');b.disabled=true;$('status').textContent='Enviando comprovante...';try{const r=await fetch('/api/access/payments',{method:'POST',credentials:'same-origin',body:form});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Falha ao enviar comprovante.');$('status').textContent=d.message;$('pix-proof').value='';await loadPayments();}catch(e){$('status').textContent=e.message;}finally{b.disabled=false;}});
+loadPix();refresh();
+</script></body></html>
