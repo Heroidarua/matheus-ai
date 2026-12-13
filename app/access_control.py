@@ -330,6 +330,27 @@ def admin_access_accounts(request: Request, q: str = "") -> dict[str, Any]:
         conn.close()
 
 
+@router.patch("/api/admin/access/accounts/{account_id}")
+def admin_update_account_status(account_id: str, request: Request, status: str) -> dict[str, Any]:
+    _admin(request)
+    if status not in {"active", "suspended"}:
+        raise HTTPException(status_code=422, detail="Status deve ser active ou suspended.")
+    if not re.fullmatch(r"[a-f0-9]{32}", account_id or ""):
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+    conn = _db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("UPDATE ada_m_accounts SET status=%s,updated_at=NOW() WHERE id=%s RETURNING id,email,status", (status, account_id))
+                row = cur.fetchone()
+                if not row:
+                    raise HTTPException(status_code=404, detail="Conta não encontrada.")
+        return {"updated": True, "account_id": row[0].strip(), "email": row[1], "account_status": row[2]}
+    finally:
+        conn.close()
+
+
 @router.post("/api/admin/access/grant")
 def admin_grant_subscription(data: GrantSubscription, request: Request) -> dict[str, Any]:
     _admin(request)
