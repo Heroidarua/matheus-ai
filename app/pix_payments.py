@@ -98,14 +98,18 @@ def _ensure_pix(cur) -> None:
             applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     """)
-    cur.execute("SELECT 1 FROM ada_m_pix_migrations WHERE version='pix-key-2026-12-14'")
-    if not cur.fetchone():
+    cur.execute("""
+        INSERT INTO ada_m_pix_migrations(version)
+        VALUES('pix-key-2026-12-14')
+        ON CONFLICT(version) DO NOTHING
+        RETURNING version
+    """)
+    if cur.fetchone():
         cur.execute("""
             UPDATE ada_m_pix_settings
             SET pix_key=%s,pix_holder=%s,price_cents=2000,updated_at=NOW()
             WHERE id=1
         """, (DEFAULT_PIX_KEY, PIX_HOLDER))
-        cur.execute("INSERT INTO ada_m_pix_migrations(version) VALUES('pix-key-2026-12-14')")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS ada_m_pix_payments (
             id CHAR(32) PRIMARY KEY,
