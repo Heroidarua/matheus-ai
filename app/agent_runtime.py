@@ -324,7 +324,8 @@ def _raw_shell_command(message: str) -> str:
         if first_newline >= 0 and closing > first_newline:
             value = value[first_newline + 1:closing].strip()
     if _SHELL_COMMAND_PREFIX.match(value):
-        return value.removeprefix("$ ").strip()
+        candidate = value.removeprefix("$ ").strip()
+        return candidate if _is_shell_command_payload(candidate) else ""
     return ""
 
 
