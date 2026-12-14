@@ -56,3 +56,29 @@ def test_spiderfoot_rejects_non_loopback_api_even_with_credentials(monkeypatch):
     monkeypatch.setattr(spiderfoot, "SPIDERFOOT_USERNAME", "ada-m")
     monkeypatch.setattr(spiderfoot, "SPIDERFOOT_PASSWORD", "test-secret")
     assert not spiderfoot.is_spiderfoot_configured()
+
+
+
+def test_spiderfoot_requires_explicit_ownership_or_consent():
+    assert spiderfoot.is_spiderfoot_request("Investigue o domínio example.com")
+    assert not spiderfoot.is_authorized_spiderfoot_request(
+        "Investigue o domínio example.com"
+    )
+    assert spiderfoot.is_authorized_spiderfoot_request(
+        "Investigue example.com, tenho autorização expressa do proprietário"
+    )
+    assert spiderfoot.is_authorized_spiderfoot_request(
+        "Faça OSINT no meu domínio example.com"
+    )
+
+
+def test_spiderfoot_requires_one_unambiguous_target():
+    assert spiderfoot.extract_spiderfoot_target(
+        "Investigue o domínio example.com"
+    ) == "example.com"
+    assert spiderfoot.extract_spiderfoot_target(
+        "Investigue example.com e example.org"
+    ) is None
+    assert not spiderfoot.is_authorized_spiderfoot_request(
+        "Investigue example.com e example.org, tenho autorização"
+    )
