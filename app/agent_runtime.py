@@ -415,7 +415,8 @@ def is_security_audit_request(message: str) -> bool:
         text,
     )
     target = re.search(
-        r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota|ada[- ]?m|projeto|reposit[oó]rio)\b",
+        r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota|ada[- ]?m|projeto|reposit[oó]rio)\b|"
+        r"(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
         text,
     )
     return bool(intent and target)
@@ -472,6 +473,58 @@ def is_terminal_task(message: str) -> bool:
         r"compile|compilar|teste|testar|comando|comandos|abra|abrir|trabalhe|trabalhar)\b",
         text,
     ))
+
+
+def is_terminal_tool_call_authorized(
+    message: str,
+    command: str,
+    *,
+    terminal_required: bool,
+) -> bool:
+    """Validate a concrete command against the original task before execution."""
+    if not terminal_required or not isinstance(command, str) or not command.strip():
+        return False
+    if len(command) > 4000 or "\x00" in command:
+        return False
+
+    normalized = re.sub(r"\s+", " ", command).strip().casefold()
+    admin_commands = {
+        "ada-admin diagnostics": is_admin_diagnostics_request,
+        "ada-admin install-tools-status": is_admin_install_tools_status_request,
+        "ada-admin install-tools": is_admin_install_tools_request,
+    }
+    if normalized.startswith("ada-admin"):
+        checker = admin_commands.get(normalized)
+        original_text = re.sub(r"\s+", " ", str(message or "").strip().casefold())
+        return bool(checker and (checker(message) or normalized in original_text))
+
+    if is_security_audit_request(message):
+        if not is_authorized_security_audit_request(message):
+            return False
+        # Bind the command to the one host the user actually authorized.
+        host_pattern = (
+            r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|"
+            r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"
+        )
+        requested_hosts = set(re.findall(host_pattern, message))
+        command_hosts = set(re.findall(host_pattern, command))
+        if len(requested_hosts) != 1 or command_hosts != requested_hosts:
+            return False
+        # Security audits are read-only and limited to one shell command.
+        if re.search(r"[;&|<>\n]|\$\(", command):
+            return False
+        forbidden = re.compile(
+            r"\b(?:sudo|su|rm|mv|cp|chmod|chown|dd|mkfs|fdisk|"
+            r"iptables|ip6tables|ufw|reboot|shutdown|useradd|userdel|passwd|"
+            r"kill|pkill|--dump|--dbs|--tables|--os-shell|--sql-shell|"
+            r"--file-read|--file-write|--tamper)\b|(?:^|\s)(?:-A|-sC)(?:\s|$)|"
+            r"\b(?:systemctl|service)\s+(?:start|stop|restart|enable|disable)\b|"
+            r"(?:^|\s)(?:-X|--request)\s*(?:POST|PUT|PATCH|DELETE)\b",
+            re.IGNORECASE,
+        )
+        if forbidden.search(command):
+            return False
+    return True
 
 
 def requires_terminal_execution(

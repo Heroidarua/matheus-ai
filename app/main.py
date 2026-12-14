@@ -35,7 +35,7 @@ from pypdf import PdfReader
 
 from app.text_encoding import decode_text_bytes
 from app.research_engine import build_search_query, classify_research_topic, has_explicit_date_filter, is_relevant_result, rank_results, _contains_requested_period
-from app.spiderfoot_osint import is_spiderfoot_configured, is_spiderfoot_request, normalize_spiderfoot_target, run_spiderfoot_scan
+from app.spiderfoot_osint import extract_spiderfoot_target, is_authorized_spiderfoot_request, is_spiderfoot_configured, is_spiderfoot_request, normalize_spiderfoot_target, run_spiderfoot_scan
 from app.news_metadata import extract_article_metadata
 from app.google_search import google_grounded_search
 from app.google_workspace import router as google_workspace_router
@@ -47,7 +47,7 @@ from app.companion import (
     get_companion_state,
     update_companion_state,
 )
-from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
+from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request
 from app.response_artifacts import get_response_artifact, save_response_artifact
@@ -2516,17 +2516,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if agent_mode_active or file_creation_requested:
         system_prompt += "\n\n" + AGENT_TOOLS_SPEC
         if spiderfoot_request:
-            if is_spiderfoot_configured():
+            if not is_authorized_spiderfoot_request(last_user_message):
                 system_prompt += (
-                    "\n\nINVESTIGAÇÃO OSINT COM SPIDERFOOT: o usuário pediu explicitamente uma investigação de domínio/IP. "
-                    "Use spiderfoot_scan com o alvo identificado na mensagem. A execução é passiva e pode levar alguns minutos. "
-                    "Depois, interprete somente os eventos retornados; diferencie achados, ausência de dados e falhas. "
-                    "Não declare a investigação concluída antes de receber status FINISHED e resultados."
+                    "\n\nSPIDERFOOT EXIGE CONSENTIMENTO: não inicie a varredura. Solicite confirmação explícita "
+                    "de propriedade do alvo ou autorização do proprietário. Um domínio público não significa consentimento."
+                )
+            elif is_spiderfoot_configured():
+                system_prompt += (
+                    "\n\nINVESTIGAÇÃO OSINT COM SPIDERFOOT AUTORIZADA: use spiderfoot_scan somente para o único "
+                    "domínio/IP indicado no pedido original. A execução é passiva. Baseie a resposta apenas nos eventos retornados."
                 )
             else:
                 system_prompt += (
-                    "\n\nSPIDERFOOT NÃO CONFIGURADO: a solicitação parece uma investigação OSINT, mas o serviço local não está habilitado. "
-                    "Não chame spiderfoot_scan nem afirme que executou uma varredura. Informe a indisponibilidade e, se útil, use web_search para pesquisa pública comum."
+                    "\n\nSPIDERFOOT NÃO CONFIGURADO: o serviço local não está habilitado. "
+                    "Não chame spiderfoot_scan nem afirme que executou uma varredura. Informe a indisponibilidade."
                 )
         if BROWSER_SERVICE_ENABLED:
             system_prompt += (
@@ -3521,7 +3524,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
                         )
-                        if file_task:
+                        if file_task and not attempted_tool_call:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
@@ -3534,12 +3537,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             )
                         else:
                             recovery_instruction = (
-                                "A tentativa anterior de chamada de ferramenta veio incompleta ou inválida; "
-                                "NENHUMA ferramenta foi executada. Descarte o JSON anterior e gere uma chamada NOVA, "
-                                "completa e válida. Responda APENAS com um objeto JSON em uma linha. "
-                                "Para terminal, use exatamente o formato "
-                                '{"tool":"terminal","args":{"command":"um único comando Linux curto"}}. '
-                                "Faça somente uma etapa por chamada e feche todas as aspas e chaves."
+                                "A chamada anterior estava incompleta ou inválida; nenhuma ferramenta foi executada. "
+                                "Corrija somente a chamada que você tentou fazer, mantendo a mesma ferramenta e a intenção "
+                                "do pedido original. Não troque para terminal, não crie arquivos e não inicie outra ação. "
+                                "Responda apenas com uma chamada JSON válida."
                             )
                         loop_messages.append({"role": "system", "content": recovery_instruction})
                         await persist_job("running")
@@ -3575,14 +3576,24 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if item["url"] not in {s.get("url") for s in sources}:
                         sources.append(item)
             elif name == "spiderfoot_scan":
-                loop_status["status"] = "Investigando com SpiderFoot…"
-                result = await run_spiderfoot_scan(args["target"])
-                events.append({
-                    "step": step_count, "tool": "spiderfoot_scan",
-                    "target": args["target"], "ok": bool(result.get("ok")),
-                    "scan_id": result.get("scan_id"), "status": result.get("status"),
-                    "total_events": result.get("total_events"),
-                })
+                requested_target = extract_spiderfoot_target(str(job_task))
+                if (
+                    not is_authorized_spiderfoot_request(str(job_task))
+                    or requested_target != args["target"]
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "SpiderFoot bloqueado: exige autorização explícita e correspondência exata com o alvo único do pedido original.",
+                    }
+                else:
+                    loop_status["status"] = "Investigando com SpiderFoot…"
+                    result = await run_spiderfoot_scan(args["target"])
+                    events.append({
+                        "step": step_count, "tool": "spiderfoot_scan",
+                        "target": args["target"], "ok": bool(result.get("ok")),
+                        "scan_id": result.get("scan_id"), "status": result.get("status"),
+                        "total_events": result.get("total_events"),
+                    })
             elif name == "calculate":
                 loop_status["status"] = "Calculando…"
                 result = {"ok": True, "result": calcular_seguro(args["expression"])}
@@ -3635,12 +3646,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         "file_name": args.get("name"), "error": type(file_error).__name__,
                     })
             elif name == "terminal":
-                terminal_calls += 1
-                loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
-                publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(args["command"]),"status":"Comando enviado ao executor real. Aguardando a saída."})
-                result = await run_terminal_command(terminal_session, args["command"], on_event=forward_terminal_event)
-                publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
-                print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
+                if not is_terminal_tool_call_authorized(
+                    str(job_task), args["command"], terminal_required=terminal_required
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "Terminal bloqueado: a tarefa original não autoriza este comando ou ele excede as permissões de auditoria somente leitura.",
+                    }
+                else:
+                    terminal_calls += 1
+                    loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
+                    publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(args["command"]),"status":"Comando enviado ao executor real. Aguardando a saída."})
+                    result = await run_terminal_command(terminal_session, args["command"], on_event=forward_terminal_event)
+                    publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
+                    print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
             else:
                 if len(fetched_urls) >= WEB_MAX_FETCHES:
                     result = {"ok": False, "error": "Limite de 5 páginas lidas nesta pergunta atingido"}
@@ -3996,17 +4015,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if agent_mode_active or file_creation_requested:
         system_prompt += "\n\n" + AGENT_TOOLS_SPEC
         if spiderfoot_request:
-            if is_spiderfoot_configured():
+            if not is_authorized_spiderfoot_request(last_user_message):
                 system_prompt += (
-                    "\n\nINVESTIGAÇÃO OSINT COM SPIDERFOOT: o usuário pediu explicitamente uma investigação de domínio/IP. "
-                    "Use spiderfoot_scan com o alvo identificado na mensagem. A execução é passiva e pode levar alguns minutos. "
-                    "Depois, interprete somente os eventos retornados; diferencie achados, ausência de dados e falhas. "
-                    "Não declare a investigação concluída antes de receber status FINISHED e resultados."
+                    "\n\nSPIDERFOOT EXIGE CONSENTIMENTO: não inicie a varredura. Solicite confirmação explícita "
+                    "de propriedade do alvo ou autorização do proprietário. Um domínio público não significa consentimento."
+                )
+            elif is_spiderfoot_configured():
+                system_prompt += (
+                    "\n\nINVESTIGAÇÃO OSINT COM SPIDERFOOT AUTORIZADA: use spiderfoot_scan somente para o único "
+                    "domínio/IP indicado no pedido original. A execução é passiva. Baseie a resposta apenas nos eventos retornados."
                 )
             else:
                 system_prompt += (
-                    "\n\nSPIDERFOOT NÃO CONFIGURADO: a solicitação parece uma investigação OSINT, mas o serviço local não está habilitado. "
-                    "Não chame spiderfoot_scan nem afirme que executou uma varredura. Informe a indisponibilidade e, se útil, use web_search para pesquisa pública comum."
+                    "\n\nSPIDERFOOT NÃO CONFIGURADO: o serviço local não está habilitado. "
+                    "Não chame spiderfoot_scan nem afirme que executou uma varredura. Informe a indisponibilidade."
                 )
         if BROWSER_SERVICE_ENABLED:
             system_prompt += (
@@ -5001,7 +5023,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
                         )
-                        if file_task:
+                        if file_task and not attempted_tool_call:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
@@ -5014,12 +5036,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             )
                         else:
                             recovery_instruction = (
-                                "A tentativa anterior de chamada de ferramenta veio incompleta ou inválida; "
-                                "NENHUMA ferramenta foi executada. Descarte o JSON anterior e gere uma chamada NOVA, "
-                                "completa e válida. Responda APENAS com um objeto JSON em uma linha. "
-                                "Para terminal, use exatamente o formato "
-                                '{"tool":"terminal","args":{"command":"um único comando Linux curto"}}. '
-                                "Faça somente uma etapa por chamada e feche todas as aspas e chaves."
+                                "A chamada anterior estava incompleta ou inválida; nenhuma ferramenta foi executada. "
+                                "Corrija somente a chamada que você tentou fazer, mantendo a mesma ferramenta e a intenção "
+                                "do pedido original. Não troque para terminal, não crie arquivos e não inicie outra ação. "
+                                "Responda apenas com uma chamada JSON válida."
                             )
                         loop_messages.append({"role": "system", "content": recovery_instruction})
                         await persist_job("running")
@@ -5055,14 +5075,24 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if item["url"] not in {s.get("url") for s in sources}:
                         sources.append(item)
             elif name == "spiderfoot_scan":
-                loop_status["status"] = "Investigando com SpiderFoot…"
-                result = await run_spiderfoot_scan(args["target"])
-                events.append({
-                    "step": step_count, "tool": "spiderfoot_scan",
-                    "target": args["target"], "ok": bool(result.get("ok")),
-                    "scan_id": result.get("scan_id"), "status": result.get("status"),
-                    "total_events": result.get("total_events"),
-                })
+                requested_target = extract_spiderfoot_target(str(job_task))
+                if (
+                    not is_authorized_spiderfoot_request(str(job_task))
+                    or requested_target != args["target"]
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "SpiderFoot bloqueado: exige autorização explícita e correspondência exata com o alvo único do pedido original.",
+                    }
+                else:
+                    loop_status["status"] = "Investigando com SpiderFoot…"
+                    result = await run_spiderfoot_scan(args["target"])
+                    events.append({
+                        "step": step_count, "tool": "spiderfoot_scan",
+                        "target": args["target"], "ok": bool(result.get("ok")),
+                        "scan_id": result.get("scan_id"), "status": result.get("status"),
+                        "total_events": result.get("total_events"),
+                    })
             elif name == "calculate":
                 loop_status["status"] = "Calculando…"
                 result = {"ok": True, "result": calcular_seguro(args["expression"])}
@@ -5115,12 +5145,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         "file_name": args.get("name"), "error": type(file_error).__name__,
                     })
             elif name == "terminal":
-                terminal_calls += 1
-                loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
-                publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(args["command"]),"status":"Comando enviado ao executor real. Aguardando a saída."})
-                result = await run_terminal_command(terminal_session, args["command"], on_event=forward_terminal_event)
-                publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
-                print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
+                if not is_terminal_tool_call_authorized(
+                    str(job_task), args["command"], terminal_required=terminal_required
+                ):
+                    result = {
+                        "ok": False,
+                        "error": "Terminal bloqueado: a tarefa original não autoriza este comando ou ele excede as permissões de auditoria somente leitura.",
+                    }
+                else:
+                    terminal_calls += 1
+                    loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
+                    publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(args["command"]),"status":"Comando enviado ao executor real. Aguardando a saída."})
+                    result = await run_terminal_command(terminal_session, args["command"], on_event=forward_terminal_event)
+                    publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
+                    print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
             else:
                 if len(fetched_urls) >= WEB_MAX_FETCHES:
                     result = {"ok": False, "error": "Limite de 5 páginas lidas nesta pergunta atingido"}
