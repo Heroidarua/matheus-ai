@@ -171,8 +171,8 @@ Se o modelo acima não estiver disponível na sua conta, confira os IDs atuais n
 
 ## Segurança e limitações
 
-- O terminal do modo agente executa em um executor separado (VPS ou Render Sandbox), não dentro do processo principal da API.
-- No executor VPS, os comandos comuns rodam como `ada-runner`, em workspace isolado, com limites de CPU, memória e duração. Não existe shell root irrestrito exposto pela API.
+- O terminal do modo agente executa no Executor privado da VPS, por loopback autenticado, separado do processo principal da API.
+- Os comandos comuns rodam como `ada-runner`, em workspace isolado, com limites de CPU, memória e duração. Não existe shell root irrestrito exposto pela API.
 - As operações administrativas disponíveis são fixas e autenticadas; consultas de diagnóstico são somente leitura e a instalação usa um conjunto previamente aprovado.
 - O navegador Chromium é um serviço separado, autenticado e com bloqueio de destinos locais/privados para reduzir riscos de SSRF.
 - Não envie senhas, tokens ou dados sensíveis ao chat.
