@@ -643,7 +643,7 @@ def extract_terminal_command(message: str) -> str | None:
             found_command = False
             for raw_line in message.splitlines():
                 candidate = raw_line.strip()
-                if not found_command and ":" in candidate:
+                if not found_command and ":" in candidate and not _is_shell_command_line(candidate):
                     candidate = candidate.rsplit(":", 1)[-1].strip()
                 if not candidate:
                     if found_command:
