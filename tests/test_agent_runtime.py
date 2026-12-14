@@ -792,12 +792,13 @@ Texto com `código` e ~~conteúdo removido~~.
 @pytest.mark.parametrize("message,command,required,expected", [
     ("Pesquise notícias sobre example.com", "id", False, False),
     ("Faça um pentest em example.com", "nmap -sV example.com", True, False),
-    ("Faça um pentest no meu domínio example.com, tenho autorização", "nmap -sV example.com", True, True),
-    ("Faça uma auditoria no meu site", "rm -rf /tmp/test", True, False),
-    ("Faça uma auditoria no meu site", "nmap -A example.com", True, False),
-    ("Faça uma auditoria no meu site", "curl -X POST https://example.com", True, False),
+    ("Faça um pentest no meu domínio example.com, tenho autorização, limite às portas 80 e 443", "nmap -sV -p 80,443 example.com", True, True),
+    ("Faça uma auditoria de segurança no meu site example.com, tenho autorização, limite às portas 80 e 443", "rm -rf /tmp/test", True, False),
+    ("Faça uma auditoria de segurança no meu site example.com, tenho autorização, limite às portas 80 e 443", "nmap -A example.com", True, False),
+    ("Faça uma auditoria de segurança no meu site example.com, tenho autorização, limite às portas 80 e 443", "curl -X POST https://example.com", True, False),
     ("Execute ada-admin install-tools na VPS", "ada-admin install-tools", True, True),
     ("Verifique os serviços da minha VPS", "ada-admin install-tools", True, False),
+    ("Faça um pentest no meu domínio example.com, tenho autorização, limite às portas 80 e 443", "nmap -sV -p 80,443 other.example", True, False),
 ])
 def test_terminal_execution_is_authorized_by_task_and_command(
     message, command, required, expected
