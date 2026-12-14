@@ -2719,7 +2719,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     payload: dict[str, Any] = {
         "model": active_model_name,
         "messages": messages,
-        "temperature": 0.6,
+        "temperature": 0.7,
         "max_tokens": max_output_tokens,
     }
     # Só enviar reasoning_effort para modelos Groq (Ollama não suporta)
@@ -4192,7 +4192,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     payload: dict[str, Any] = {
         "model": active_model_name,
         "messages": messages,
-        "temperature": 0.6,
+        "temperature": 0.7,
         "max_tokens": max_output_tokens,
     }
     # Só enviar reasoning_effort para modelos Groq (Ollama não suporta)
