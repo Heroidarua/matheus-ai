@@ -416,7 +416,7 @@ def is_security_audit_request(message: str) -> bool:
     )
     target = re.search(
         r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota|ada[- ]?m|projeto|reposit[oó]rio)\b|"
-        r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
+        r"(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
         text,
     )
     return bool(intent and target)
