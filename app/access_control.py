@@ -17,6 +17,7 @@ from typing import Any
 
 import psycopg
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 router = APIRouter(tags=["ADA-M Access"])
@@ -234,7 +235,12 @@ def logout(request: Request) -> dict[str, bool]:
 
 
 @router.get("/api/access/me")
-def access_me(request: Request) -> dict[str, Any]:
+def access_me(request: Request, response: Response) -> dict[str, Any]:
+    # O estado de autorização muda imediatamente após suspensão/aprovação.
+    # Nunca permitir que navegador, proxy ou CDN reutilize uma resposta antiga.
+    response.headers["Cache-Control"] = "no-store, private"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Vary"] = "Cookie"
     conn = _db()
     try:
         with conn:
@@ -248,8 +254,8 @@ def access_me(request: Request) -> dict[str, Any]:
 
 
 def require_chat_access(request: Request) -> None:
-    if _is_admin(request):
-        return
+    # A sessão administrativa autoriza somente rotas /api/admin/*.
+    # Ela nunca deve ignorar suspensão, login ou assinatura no endpoint do chat.
     conn = _db()
     try:
         with conn:
