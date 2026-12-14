@@ -660,8 +660,8 @@ def extract_terminal_command(message: str) -> str | None:
             if not command_lines:
                 # Preserve the concise legacy form: "Use o terminal e execute pwd".
                 direct = re.search(
-                    r"\\b(?:execute|executa|executar|rode|rodar)\\s+"
-                    r"(?:o seguinte comando[: ]+)?([^\\n]+)$",
+                    r"\b(?:execute|executa|executar|rode|rodar)\s+"
+                    r"(?:o seguinte comando[: ]+)?([^\n]+)$",
                     message,
                     re.IGNORECASE,
                 )
