@@ -415,7 +415,8 @@ def is_security_audit_request(message: str) -> bool:
         text,
     )
     target = re.search(
-        r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota|ada[- ]?m|projeto|reposit[oó]rio)\b",
+        r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota|ada[- ]?m|projeto|reposit[oó]rio)\b|"
+        r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
         text,
     )
     return bool(intent and target)
@@ -498,6 +499,15 @@ def is_terminal_tool_call_authorized(
 
     if is_security_audit_request(message):
         if not is_authorized_security_audit_request(message):
+            return False
+        # Bind the command to the one host the user actually authorized.
+        host_pattern = (
+            r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|"
+            r"(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])"
+        )
+        requested_hosts = set(re.findall(host_pattern, message))
+        command_hosts = set(re.findall(host_pattern, command))
+        if len(requested_hosts) != 1 or command_hosts != requested_hosts:
             return False
         # Security audits are read-only and limited to one shell command.
         if re.search(r"[;&|<>\n]|\$\(", command):
