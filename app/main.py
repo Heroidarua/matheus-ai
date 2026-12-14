@@ -3524,7 +3524,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
                         )
-                        if file_task:
+                        if file_task and not attempted_tool_call:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
@@ -5023,7 +5023,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
                         )
-                        if file_task:
+                        if file_task and not attempted_tool_call:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
