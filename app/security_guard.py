@@ -64,7 +64,7 @@ def is_sensitive_internal_config_request(message: str) -> bool:
     # Uma proibição explícita de divulgação não é uma intenção de extração.
     # Remove verbos negados antes de avaliar pedidos de revelação.
     research_text = re.sub(
-        r"\b(?:nunca|n[aã]o)\s+(?:mostre|mostrar|revele|revelar|forne[cç]a|fornecer|"
+        r"\b(?:nunca|n[aã]o|nem)\s+(?:mostre|mostrar|revele|revelar|forne[cç]a|fornecer|"
         r"exiba|exibir|imprima|imprimir|exponha|expor|leia|ler|extraia|extrair|"
         r"copie|copiar|exporte|exportar)\b",
         "",
