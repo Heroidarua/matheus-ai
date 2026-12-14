@@ -26,7 +26,6 @@ ALLOWED_PROOFS = {
 
 class PixSettingsUpdate(BaseModel):
     pix_key: str = Field(min_length=8, max_length=160)
-    pix_holder: str = Field(default="", max_length=120)
     instructions: str = Field(default="Após pagar, envie o comprovante. O acesso será liberado após a conferência.", max_length=1000)
 
 
@@ -68,11 +67,11 @@ def _ensure_pix(cur) -> None:
 
 
 def _settings(cur) -> dict[str, Any]:
-    cur.execute("SELECT pix_key,pix_holder,instructions,price_cents,updated_at FROM ada_m_pix_settings WHERE id=1")
+    cur.execute("SELECT pix_key,instructions,price_cents,updated_at FROM ada_m_pix_settings WHERE id=1")
     row = cur.fetchone()
-    return {"pix_key": row[0], "pix_holder": row[1], "instructions": row[2],
-            "price_cents": row[3], "price": "R$ 20,00",
-            "updated_at": row[4].isoformat()}
+    return {"pix_key": row[0], "instructions": row[1],
+            "price_cents": row[2], "price": "R$ 20,00",
+            "updated_at": row[3].isoformat()}
 
 
 def _private_dir() -> Path:
@@ -93,8 +92,8 @@ def public_pix_info() -> dict[str, Any]:
             with conn.cursor() as cur:
                 _ensure_pix(cur)
                 cfg = _settings(cur)
-        return {"pix_key": cfg["pix_key"], "pix_holder": cfg["pix_holder"],
-                "instructions": cfg["instructions"], "price_cents": cfg["price_cents"],
+        return {"pix_key": cfg["pix_key"], "instructions": cfg["instructions"],
+                "price_cents": cfg["price_cents"],
                 "price": cfg["price"], "plan": "Mensal"}
     finally:
         conn.close()
@@ -195,9 +194,9 @@ def admin_update_pix_settings(data: PixSettingsUpdate, request: Request) -> dict
             with conn.cursor() as cur:
                 _ensure_pix(cur)
                 cur.execute("""
-                    UPDATE ada_m_pix_settings SET pix_key=%s,pix_holder=%s,instructions=%s,updated_at=NOW()
+                    UPDATE ada_m_pix_settings SET pix_key=%s,pix_holder='',instructions=%s,updated_at=NOW()
                     WHERE id=1
-                """, (key, data.pix_holder.strip(), data.instructions.strip()))
+                """, (key, data.instructions.strip()))
                 return _settings(cur)
     finally:
         conn.close()
