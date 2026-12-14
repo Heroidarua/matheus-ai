@@ -73,6 +73,28 @@ def test_detects_terminal_intent(message):
 
 
 @pytest.mark.parametrize("message", [
+    "Rode Nmap para verificar as portas do meu servidor",
+    "Execute Gobuster no meu site autorizado",
+    "Use Nikto para analisar minha aplicação",
+    "Rode SQLMap no endpoint da minha aplicação autorizada",
+])
+def test_natural_language_linux_tool_requests_enter_real_terminal_flow(message):
+    from app.agent_runtime import is_direct_terminal_tool_request
+    assert is_direct_terminal_tool_request(message)
+    assert is_terminal_task(message)
+
+
+@pytest.mark.parametrize("message", [
+    "O que é Nmap?",
+    "Quais são as diferenças entre Gobuster e Nikto?",
+    "Como funciona o SQLMap?",
+])
+def test_questions_about_linux_tools_do_not_execute(message):
+    from app.agent_runtime import is_direct_terminal_tool_request
+    assert not is_direct_terminal_tool_request(message)
+
+
+@pytest.mark.parametrize("message", [
     "Instale o conjunto padrão de ferramentas Linux na VPS",
     "ADA-M, instalar as ferramentas padrão no servidor",
     "Prepare o kit de ferramentas do Ubuntu na VPS",
