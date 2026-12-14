@@ -83,22 +83,42 @@ def normalize_spiderfoot_target(value: str) -> str:
     return str(address)
 
 
-def is_spiderfoot_request(message: str) -> bool:
-    """Recognize explicit OSINT/recon requests only when a domain/IP is present."""
+def extract_spiderfoot_target(message: str) -> str | None:
+    """Return a single unambiguous public host named in an OSINT request."""
     text = str(message or "")
     if not _INTENT.search(text):
-        return False
+        return None
     candidates = re.findall(
-        r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
+        r"(?i)(?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,63}|(?<![\\w.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w.])",
         text,
     )
+    targets: set[str] = set()
     for candidate in candidates:
         try:
-            normalize_spiderfoot_target(candidate)
-            return True
+            targets.add(normalize_spiderfoot_target(candidate))
         except ValueError:
             continue
-    return False
+    return next(iter(targets)) if len(targets) == 1 else None
+
+
+def is_spiderfoot_request(message: str) -> bool:
+    """Recognize explicit OSINT/recon requests with exactly one public target."""
+    return extract_spiderfoot_target(message) is not None
+
+
+def is_authorized_spiderfoot_request(message: str) -> bool:
+    """Require explicit ownership or permission from the target owner."""
+    text = re.sub(r"\\s+", " ", str(message or "").strip().casefold())
+    consent = re.search(
+        r"\\b(meu site|minha aplica[cç][aã]o|minha vps|meu servidor|"
+        r"meu dom[ií]nio|minha ada[- ]?m|meu projeto|meu reposit[oó]rio|"
+        r"o site [eé] meu|o dom[ií]nio [eé] meu|site sob minha responsabilidade|"
+        r"tenho autoriza[cç][aã]o|tenho consentimento|com consentimento expl[ií]cito|"
+        r"autoriza[cç][aã]o expressa do propriet[aá]rio|consentimento do propriet[aá]rio|"
+        r"sou o propriet[aá]rio|sou dono)\\b",
+        text,
+    )
+    return bool(consent and extract_spiderfoot_target(message))
 
 
 async def run_spiderfoot_scan(target: str) -> dict:
