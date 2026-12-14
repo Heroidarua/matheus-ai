@@ -495,7 +495,8 @@ def is_terminal_tool_call_authorized(
     }
     if normalized.startswith("ada-admin"):
         checker = admin_commands.get(normalized)
-        return bool(checker and checker(message))
+        original_text = re.sub(r"\s+", " ", str(message or "").strip().casefold())
+        return bool(checker and (checker(message) or normalized in original_text))
 
     if is_security_audit_request(message):
         if not is_authorized_security_audit_request(message):
