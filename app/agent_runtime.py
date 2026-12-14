@@ -500,7 +500,7 @@ def is_terminal_tool_call_authorized(
         if not is_authorized_security_audit_request(message):
             return False
         # Security audits are read-only and limited to one shell command.
-        if re.search(r"[;&|<>\n]|\\$\\(", command):
+        if re.search(r"[;&|<>\n]|\$\(", command):
             return False
         forbidden = re.compile(
             r"\b(?:sudo|su|rm|mv|cp|chmod|chown|dd|mkfs|fdisk|"
