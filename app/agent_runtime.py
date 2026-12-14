@@ -657,6 +657,16 @@ def extract_terminal_command(message: str) -> str | None:
                     break
             # Uma lista com vários comandos deve ser planejada pelo agente em
             # etapas, não achatada em uma única string de shell.
+            if not command_lines:
+                # Preserve the concise legacy form: "Use o terminal e execute pwd".
+                direct = re.search(
+                    r"\\b(?:execute|executa|executar|rode|rodar)\\s+"
+                    r"(?:o seguinte comando[: ]+)?([^\\n]+)$",
+                    message,
+                    re.IGNORECASE,
+                )
+                if direct and _is_shell_command_line(direct.group(1).strip()):
+                    command_lines = [direct.group(1).strip()]
             if len(command_lines) != 1:
                 return None
             command = command_lines[0]
