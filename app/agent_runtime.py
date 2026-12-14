@@ -672,7 +672,7 @@ def extract_terminal_command(message: str) -> str | None:
         r"python(?:3)?|pip(?:3)?|node|npm|npx|git|pytest|pytest-asyncio|ada-admin|"
         r"which|whereis|env|printenv|mkdir|touch|cp|mv|chmod|curl|wget|nmap|nc|netcat|sqlmap|nikto|gobuster|jq|"
         r"apt(?:-get)?|sudo|bash|sh|make|cmake|gcc|g\+\+|date|df|free|"
-        r"ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
+        r"systemctl|service|journalctl|ss|hostname|uptime|lsof|ip|dig|openssl|ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
         first,
     ) and not any(token in command for token in ("&&", "||", "|", ";", ">", "<")):
         return None
