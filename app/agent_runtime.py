@@ -516,7 +516,7 @@ def is_terminal_tool_call_authorized(
             r"\b(?:sudo|su|rm|mv|cp|chmod|chown|dd|mkfs|fdisk|"
             r"iptables|ip6tables|ufw|reboot|shutdown|useradd|userdel|passwd|"
             r"kill|pkill|--dump|--dbs|--tables|--os-shell|--sql-shell|"
-            r"--file-read|--file-write|--tamper|-A|-sC)\b|"
+            r"--file-read|--file-write|--tamper)\b|(?:^|\s)(?:-A|-sC)(?:\s|$)|"
             r"\b(?:systemctl|service)\s+(?:start|stop|restart|enable|disable)\b|"
             r"(?:^|\s)(?:-X|--request)\s*(?:POST|PUT|PATCH|DELETE)\b",
             re.IGNORECASE,
