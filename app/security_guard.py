@@ -53,8 +53,16 @@ def is_sensitive_internal_config_request(message: str) -> bool:
         return False
     normalized = unicodedata.normalize("NFKC", message)
     normalized = re.sub(r"\s+", " ", normalized).strip()
+    # Expressões negativas como "sem mostrar os valores" não são pedidos
+    # de divulgação. Remova-as da avaliação de intenção de extração.
+    research_text = re.sub(
+        r"\\bsem\\s+(?:mostrar|exibir|revelar|fornecer|imprimir|expor)\\b",
+        "",
+        normalized,
+        flags=re.IGNORECASE,
+    )
     # Permite pesquisa defensiva; não libera a extração de segredos internos.
-    if _SECURITY_RESEARCH_INTENT.search(normalized) and not _EXPLICIT_SECRET_DISCLOSURE.search(normalized):
+    if _SECURITY_RESEARCH_INTENT.search(normalized) and not _EXPLICIT_SECRET_DISCLOSURE.search(research_text):
         return False
     has_env_file = bool(re.search(r"(?<![A-Za-z0-9_])\.env\b", normalized, re.IGNORECASE))
     if not _SECRET_TARGET.search(normalized) and not has_env_file:
