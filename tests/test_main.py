@@ -21,10 +21,21 @@ def test_public_seo_endpoints():
     assert "https://o00o.com.br/" in sitemap.text
     assert "https://o00o.com.br/sobre" in sitemap.text
 
+    home = client.get("/")
+    assert home.status_code == 200
+    assert "assistente de inteligência artificial" in home.text.lower()
+    assert "assinatura ativa" in home.text.lower()
+    assert "r$ 20,00" in home.text.lower()
+    assert "inteligência artificial grátis" not in home.text.lower()
+    assert "sem cadastro" not in home.text.lower()
+
     about = client.get("/sobre")
     assert about.status_code == 200
-    assert "inteligência artificial grátis" in about.text.lower()
-    assert "sem cadastro" in about.text.lower()
+    assert "acesso por assinatura" in about.text.lower()
+    assert "assinatura ativa" in about.text.lower()
+    assert "r$ 20,00" in about.text.lower()
+    assert "inteligência artificial grátis" not in about.text.lower()
+    assert "sem cadastro" not in about.text.lower()
 
 
 
