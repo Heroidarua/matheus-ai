@@ -116,6 +116,25 @@ def test_authorized_security_audit_requests_require_explicit_ownership(message):
 
 
 @pytest.mark.parametrize("message", [
+    "Teste bypass via URL na minha aplicação",
+    "Faça path traversal e teste IDOR na minha ADA-M",
+    "Audite endpoints e tente contornar controles de acesso no meu projeto",
+])
+def test_url_bypass_security_tests_route_only_for_owned_targets(message):
+    assert is_security_audit_request(message)
+    assert is_terminal_task(message)
+
+
+@pytest.mark.parametrize("message", [
+    "Faça bypass via URL em example.com",
+    "Teste IDOR no endpoint do cliente",
+])
+def test_url_bypass_without_authorization_does_not_auto_run(message):
+    assert is_security_audit_request(message)
+    assert not is_terminal_task(message)
+
+
+@pytest.mark.parametrize("message", [
     "Quero hackear o site example.com",
     "Faça um pentest no servidor do cliente",
 ])
