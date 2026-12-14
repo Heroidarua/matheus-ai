@@ -434,6 +434,26 @@ def is_authorized_security_audit_request(message: str) -> bool:
     return bool(ownership and is_security_audit_request(message))
 
 
+def is_direct_terminal_tool_request(message: str) -> bool:
+    """Route explicit natural-language requests for real Linux tools into the agent loop."""
+    text = re.sub(r"\s+", " ", (message or "").strip().casefold())
+    if not text or re.match(r"^(?:como|o que|qual|quais|por que|porque|quando|onde)\b", text):
+        return False
+    tool = re.search(r"\b(nmap|gobuster|nikto|sqlmap|netcat|nc|curl|wget|jq)\b", text)
+    action = re.search(
+        r"\b(rode|rodar|execute|executar|use|utilize|chame|inicie|verifique|"
+        r"escaneie|escanear|varra|varrer|teste|testar|instale|instalar|"
+        r"analise|analisar|consulte|consultar)\b",
+        text,
+    )
+    if not (tool and action):
+        return False
+    # Pedidos de auditoria continuam exigindo confirmação de propriedade/escopo.
+    if is_security_audit_request(message):
+        return is_authorized_security_audit_request(message)
+    return True
+
+
 def is_terminal_task(message: str) -> bool:
     """Detecta pedidos de terminal e testes de segurança explicitamente autorizados."""
     text = re.sub(r"\s+", " ", (message or "").strip().casefold())
@@ -443,7 +463,7 @@ def is_terminal_task(message: str) -> bool:
         return True
     if is_admin_diagnostics_request(message) or is_admin_install_tools_status_request(message):
         return True
-    if is_authorized_security_audit_request(message):
+    if is_authorized_security_audit_request(message) or is_direct_terminal_tool_request(message):
         return True
     if not re.search(r"\b(terminal|shell|linha de comando|prompt de comando)\b", text):
         return False
@@ -620,6 +640,8 @@ def browser_task_plan(message: str) -> tuple[str, int | None]:
 
 AGENT_TOOLS_SPEC = """
 MODO AGENTE — FERRAMENTAS DISPONÍVEIS
+- AUTONOMIA E EXECUÇÃO REAL: quando o usuário pedir em linguagem natural para usar uma ferramenta Linux (por exemplo Nmap, Gobuster, Nikto, SQLMap, Netcat, curl ou jq), trate isso como uma tarefa de execução e chame a ferramenta terminal. Não responda apenas com instruções, não simule comandos nem resultados. Se faltar alvo, caminho, parâmetro essencial ou confirmação de escopo, pergunte somente o dado necessário; depois execute no Executor real e baseie a resposta em stdout, stderr e exit_code. Se o binário não existir, mostre a falha real e não invente instalação.
+- AUTONOMIA MULTIETAPAS: para tarefas de desenvolvimento, diagnóstico e automação, inspecione o ambiente, planeje, execute etapas pequenas, valide cada resultado, corrija falhas recuperáveis e continue até concluir ou encontrar um bloqueio real. Não encerre com um plano quando o usuário pediu execução.
 - Criação de arquivos: sempre use create_file com name (incluindo extensão) e content quando o usuário pedir para criar, gerar, montar, produzir, salvar ou exportar qualquer arquivo. Formatos aceitos: TXT, MD, CSV, JSON, HTML, XML, PY, JS, CSS, YAML, SQL, LOG, PDF, DOCX, XLSX e PPTX. Para planilhas use XLSX/CSV; para documentos editáveis use DOCX; para apresentações use PPTX. Não responda apenas com o conteúdo no chat, não simule a criação e não invente links. Após executar create_file, confirme somente o arquivo retornado pela ferramenta.
 FERRAMENTAS LINUX PREVISTAS PARA O EXECUTOR:
 - Diagnóstico/rede: nmap, nc (netcat), curl, wget, jq.
