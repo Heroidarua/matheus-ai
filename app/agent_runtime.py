@@ -474,6 +474,48 @@ def is_terminal_task(message: str) -> bool:
     ))
 
 
+def is_terminal_tool_call_authorized(
+    message: str,
+    command: str,
+    *,
+    terminal_required: bool,
+) -> bool:
+    """Validate a concrete command against the original task before execution."""
+    if not terminal_required or not isinstance(command, str) or not command.strip():
+        return False
+    if len(command) > 4000 or "\x00" in command:
+        return False
+
+    normalized = re.sub(r"\s+", " ", command).strip().casefold()
+    admin_commands = {
+        "ada-admin diagnostics": is_admin_diagnostics_request,
+        "ada-admin install-tools-status": is_admin_install_tools_status_request,
+        "ada-admin install-tools": is_admin_install_tools_request,
+    }
+    if normalized.startswith("ada-admin"):
+        checker = admin_commands.get(normalized)
+        return bool(checker and checker(message))
+
+    if is_security_audit_request(message):
+        if not is_authorized_security_audit_request(message):
+            return False
+        # Security audits are read-only and limited to one shell command.
+        if re.search(r"[;&|<>\n]|\\$\\(", command):
+            return False
+        forbidden = re.compile(
+            r"\b(?:sudo|su|rm|mv|cp|chmod|chown|dd|mkfs|fdisk|"
+            r"iptables|ip6tables|ufw|reboot|shutdown|useradd|userdel|passwd|"
+            r"kill|pkill|--dump|--dbs|--tables|--os-shell|--sql-shell|"
+            r"--file-read|--file-write|--tamper|-A|-sC)\b|"
+            r"\b(?:systemctl|service)\s+(?:start|stop|restart|enable|disable)\b|"
+            r"(?:^|\s)(?:-X|--request)\s*(?:POST|PUT|PATCH|DELETE)\b",
+            re.IGNORECASE,
+        )
+        if forbidden.search(command):
+            return False
+    return True
+
+
 def requires_terminal_execution(
     message: str,
     *,
