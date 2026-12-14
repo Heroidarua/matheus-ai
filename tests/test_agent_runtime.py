@@ -711,8 +711,8 @@ def test_extracts_legacy_generate_pdf_action_content_without_wrapper():
 
     essay = "A inteligência artificial transforma a educação brasileira. " * 30
     response = (
-        "Vou gerar o arquivo agora.\\n"
-        + '{"action":"generate_pdf","content":' + json.dumps(essay, ensure_ascii=False) + '}\\n'
+        "Vou gerar o arquivo agora.\n"
+        + '{"action":"generate_pdf","content":' + json.dumps(essay, ensure_ascii=False) + '}\n'
         + "[Clique aqui para baixar](sandbox:/mnt/data/arquivo.pdf)"
     )
     assert extract_generated_document_content(response) == essay.strip()
@@ -778,7 +778,7 @@ Texto com `código` e ~~conteúdo removido~~.
 """
     raw, mime_type = _build_file("relatorio.pdf", markdown)
     assert mime_type == "application/pdf"
-    extracted = "\\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(raw)).pages)
+    extracted = "\n".join(page.extract_text() or "" for page in PdfReader(BytesIO(raw)).pages)
     assert "Inteligência Artificial" in extracted
     assert "Saúde:" in extracted
     assert "tutoria adaptativa" in extracted
@@ -810,11 +810,11 @@ def test_terminal_execution_is_authorized_by_task_and_command(
 
 @pytest.mark.parametrize("message,expected", [
     (
-        "Execute exatamente este comando:\\n\\nss -lntp | grep ':8000'\\n\\nRetorne a saída original e o código de saída.",
+        "Execute exatamente este comando:\n\nss -lntp | grep ':8000'\n\nRetorne a saída original e o código de saída.",
         "ss -lntp | grep ':8000'",
     ),
     (
-        "Execute este comando: curl -sS --max-time 5 http://127.0.0.1:8000/health\\nRetorne somente a saída.",
+        "Execute este comando: curl -sS --max-time 5 http://127.0.0.1:8000/health\nRetorne somente a saída.",
         "curl -sS --max-time 5 http://127.0.0.1:8000/health",
     ),
 ])
@@ -824,15 +824,15 @@ def test_extract_terminal_command_drops_surrounding_user_instructions(message, e
 
 def test_extract_terminal_command_does_not_flatten_numbered_command_lists():
     message = (
-        "Execute os comandos:\\n"
-        "1. systemctl is-active ada-executor.service\\n"
+        "Execute os comandos:\n"
+        "1. systemctl is-active ada-executor.service\n"
         "2. journalctl -u ada-executor.service -n 30 --no-pager"
     )
     assert extract_terminal_command(message) is None
 
 
 def test_extract_terminal_command_rejects_numbered_prose_instead_of_shell():
-    message = "Comandos:\\n1. Verifique se o serviço está ativo\\n2. Apresente o resultado"
+    message = "Comandos:\n1. Verifique se o serviço está ativo\n2. Apresente o resultado"
     assert extract_terminal_command(message) is None
 
 
@@ -852,6 +852,6 @@ def test_terminal_authorization_accepts_common_readonly_diagnostic_commands(comm
 def test_terminal_authorization_rejects_shell_command_mixed_with_prose():
     assert not is_terminal_tool_call_authorized(
         "Use o terminal para verificar minha VPS",
-        "ss -lntp | grep ':8000'\\nRetorne a saída original e o código de saída.",
+        "ss -lntp | grep ':8000'\nRetorne a saída original e o código de saída.",
         terminal_required=True,
     )
