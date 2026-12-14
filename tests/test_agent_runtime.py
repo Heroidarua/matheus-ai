@@ -806,3 +806,52 @@ def test_terminal_execution_is_authorized_by_task_and_command(
     assert is_terminal_tool_call_authorized(
         message, command, terminal_required=required
     ) is expected
+
+
+@pytest.mark.parametrize("message,expected", [
+    (
+        "Execute exatamente este comando:\\n\\nss -lntp | grep ':8000'\\n\\nRetorne a saída original e o código de saída.",
+        "ss -lntp | grep ':8000'",
+    ),
+    (
+        "Execute este comando: curl -sS --max-time 5 http://127.0.0.1:8000/health\\nRetorne somente a saída.",
+        "curl -sS --max-time 5 http://127.0.0.1:8000/health",
+    ),
+])
+def test_extract_terminal_command_drops_surrounding_user_instructions(message, expected):
+    assert extract_terminal_command(message) == expected
+
+
+def test_extract_terminal_command_does_not_flatten_numbered_command_lists():
+    message = (
+        "Execute os comandos:\\n"
+        "1. systemctl is-active ada-executor.service\\n"
+        "2. journalctl -u ada-executor.service -n 30 --no-pager"
+    )
+    assert extract_terminal_command(message) is None
+
+
+def test_extract_terminal_command_rejects_numbered_prose_instead_of_shell():
+    message = "Comandos:\\n1. Verifique se o serviço está ativo\\n2. Apresente o resultado"
+    assert extract_terminal_command(message) is None
+
+
+@pytest.mark.parametrize("command", [
+    "ss -lntp | grep ':8000'",
+    "systemctl is-active ada-executor.service",
+    "journalctl -u ada-executor.service -n 30 --no-pager",
+])
+def test_terminal_authorization_accepts_common_readonly_diagnostic_commands(command):
+    assert is_terminal_tool_call_authorized(
+        "Use o terminal para verificar minha VPS",
+        command,
+        terminal_required=True,
+    )
+
+
+def test_terminal_authorization_rejects_shell_command_mixed_with_prose():
+    assert not is_terminal_tool_call_authorized(
+        "Use o terminal para verificar minha VPS",
+        "ss -lntp | grep ':8000'\\nRetorne a saída original e o código de saída.",
+        terminal_required=True,
+    )
