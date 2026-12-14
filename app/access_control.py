@@ -353,6 +353,44 @@ def admin_update_account_status(account_id: str, request: Request, status: str) 
         conn.close()
 
 
+@router.delete("/api/admin/access/accounts/{account_id}")
+def admin_delete_account(account_id: str, request: Request) -> dict[str, Any]:
+    """Remove uma conta e seus dados vinculados; comprovantes privados são apagados após o commit."""
+    _admin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", account_id or ""):
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+
+    # Importação local evita dependência circular: pix_payments usa este módulo.
+    from app.pix_payments import _ensure_pix, _private_dir
+
+    conn = _db()
+    proof_paths: list[str] = []
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure_pix(cur)
+                cur.execute("SELECT email FROM ada_m_accounts WHERE id=%s FOR UPDATE", (account_id,))
+                account = cur.fetchone()
+                if not account:
+                    raise HTTPException(status_code=404, detail="Conta não encontrada.")
+                cur.execute("SELECT proof_path FROM ada_m_pix_payments WHERE account_id=%s", (account_id,))
+                proof_paths = [row[0] for row in cur.fetchall() if row[0]]
+                cur.execute("DELETE FROM ada_m_accounts WHERE id=%s", (account_id,))
+        # FK ON DELETE CASCADE remove sessões, assinaturas e registros de pagamento.
+        # Só apagamos arquivos que estejam diretamente na pasta privada configurada.
+        private_dir = _private_dir().resolve()
+        for raw_path in proof_paths:
+            try:
+                path = __import__("pathlib").Path(raw_path).resolve()
+                if path.parent == private_dir:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return {"deleted": True, "account_id": account_id, "email": account[0]}
+    finally:
+        conn.close()
+
+
 @router.post("/api/admin/access/grant")
 def admin_grant_subscription(data: GrantSubscription, request: Request) -> dict[str, Any]:
     _admin(request)
