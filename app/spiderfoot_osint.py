@@ -89,7 +89,7 @@ def extract_spiderfoot_target(message: str) -> str | None:
     if not _INTENT.search(text):
         return None
     candidates = re.findall(
-        r"(?i)(?:https?://)?(?:[a-z0-9-]+\\.)+[a-z]{2,63}|(?<![\\w.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\w.])",
+        r"(?i)(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,63}|(?<![\w.])(?:\d{1,3}\.){3}\d{1,3}(?![\w.])",
         text,
     )
     targets: set[str] = set()
@@ -108,14 +108,14 @@ def is_spiderfoot_request(message: str) -> bool:
 
 def is_authorized_spiderfoot_request(message: str) -> bool:
     """Require explicit ownership or permission from the target owner."""
-    text = re.sub(r"\\s+", " ", str(message or "").strip().casefold())
+    text = re.sub(r"\s+", " ", str(message or "").strip().casefold())
     consent = re.search(
-        r"\\b(meu site|minha aplica[cç][aã]o|minha vps|meu servidor|"
+        r"\b(meu site|minha aplica[cç][aã]o|minha vps|meu servidor|"
         r"meu dom[ií]nio|minha ada[- ]?m|meu projeto|meu reposit[oó]rio|"
         r"o site [eé] meu|o dom[ií]nio [eé] meu|site sob minha responsabilidade|"
         r"tenho autoriza[cç][aã]o|tenho consentimento|com consentimento expl[ií]cito|"
         r"autoriza[cç][aã]o expressa do propriet[aá]rio|consentimento do propriet[aá]rio|"
-        r"sou o propriet[aá]rio|sou dono)\\b",
+        r"sou o propriet[aá]rio|sou dono)\b",
         text,
     )
     return bool(consent and extract_spiderfoot_target(message))
