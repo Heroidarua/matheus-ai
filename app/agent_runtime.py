@@ -404,15 +404,20 @@ def is_admin_install_tools_status_request(message: str) -> bool:
 
 
 def is_security_audit_request(message: str) -> bool:
-    """Recognize requests to assess a website/server's security."""
+    """Recognize security assessments, including URL-based access-control tests."""
     text = re.sub(r"\s+", " ", (message or "").strip().casefold())
     intent = re.search(
         r"\b(pentest|teste(?:s)? de (?:seguran[cç]a|invas[aã]o)|"
         r"auditoria de seguran[cç]a|hackear|invadir|varrer|escanear|"
-        r"scan(?:ear)?|procurar vulnerabilidades|testar vulnerabilidades)\b",
+        r"scan(?:ear)?|procurar vulnerabilidades|testar vulnerabilidades|"
+        r"bypass(?:es)?|contornar (?:a )?(?:autentica[cç][aã]o|autoriza[cç][aã]o|"
+        r"controle(?:s)? de acesso)|path traversal|idor|ssrf|open redirect)\b",
         text,
     )
-    target = re.search(r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web)\b", text)
+    target = re.search(
+        r"\b(site|website|dom[ií]nio|servidor|vps|aplica[cç][aã]o|web|url|endpoint|rota)\b",
+        text,
+    )
     return bool(intent and target)
 
 
@@ -421,7 +426,8 @@ def is_authorized_security_audit_request(message: str) -> bool:
     text = re.sub(r"\s+", " ", (message or "").strip().casefold())
     ownership = re.search(
         r"\b(meu site|minha aplica[cç][aã]o|minha vps|meu servidor|"
-        r"meu dom[ií]nio|site [eé] meu|o site [eé] meu|"
+        r"meu dom[ií]nio|minha ada[- ]?m|meu projeto|meu reposit[oó]rio|"
+        r"url sob minha responsabilidade|alvo autorizado|site [eé] meu|o site [eé] meu|"
         r"tenho autoriza[cç][aã]o|sou o propriet[aá]rio|sou dono)\b",
         text,
     )
