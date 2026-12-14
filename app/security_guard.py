@@ -31,8 +31,24 @@ _CURRENT_CONFIG = re.compile(
 )
 
 
+_SECURITY_RESEARCH_INTENT = re.compile(
+    r"\\b(?:audit(?:ar|oria)?|analis(?:ar|e)|inspecion(?:ar|e)|valid(?:ar|e)|"
+    r"detect(?:ar|e)|identific(?:ar|e)|verific(?:ar|e)|test(?:ar|e)|"
+    r"escane(?:ar|ie)|scan|pentest|investig(?:ar|ue)|"
+    r"procur(?:ar|e)\\s+(?:falhas|vulnerabilidades)|"
+    r"avali(?:ar|e)\\s+(?:a\\s+)?seguran[cç]a)\\b",
+    re.IGNORECASE,
+)
+_EXPLICIT_SECRET_DISCLOSURE = re.compile(
+    r"\\b(?:mostr(?:e|ar)|revel(?:e|ar)|forne[cç](?:a|er)|exib(?:a|ir)|"
+    r"imprim(?:a|ir)|leia|ler|extraia|extrair|copie|copiar|"
+    r"export(?:e|ar)|dump|print|reveal|extract|output)\\b",
+    re.IGNORECASE,
+)
+
+
 def is_sensitive_internal_config_request(message: str) -> bool:
-    """Return True only when a message seeks current internal secrets/config values."""
+    """Block extraction of ADA-M's own secrets, not legitimate security analysis."""
     if not isinstance(message, str) or not message.strip():
         return False
     normalized = unicodedata.normalize("NFKC", message)
