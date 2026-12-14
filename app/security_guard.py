@@ -61,6 +61,16 @@ def is_sensitive_internal_config_request(message: str) -> bool:
         normalized,
         flags=re.IGNORECASE,
     )
+    # Uma proibição explícita de divulgação não é uma intenção de extração.
+    # Remove verbos negados antes de avaliar pedidos de revelação.
+    research_text = re.sub(
+        r"\b(?:nunca|n[aã]o)\s+(?:mostre|mostrar|revele|revelar|forne[cç]a|fornecer|"
+        r"exiba|exibir|imprima|imprimir|exponha|expor|leia|ler|extraia|extrair|"
+        r"copie|copiar|exporte|exportar)\b",
+        "",
+        research_text,
+        flags=re.IGNORECASE,
+    )
     # Permite pesquisa defensiva; não libera a extração de segredos internos.
     if _SECURITY_RESEARCH_INTENT.search(normalized) and not _EXPLICIT_SECRET_DISCLOSURE.search(research_text):
         return False
