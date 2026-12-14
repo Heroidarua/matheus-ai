@@ -55,7 +55,7 @@ function show(data){const a=data.access||{};$('account-state').textContent=a.aut
 function pixField(id,value){const v=String(value);const n=new TextEncoder().encode(v).length;return id+String(n).padStart(2,'0')+v;}
 function crc16(payload){let crc=0xFFFF;for(const byte of new TextEncoder().encode(payload)){crc^=byte<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1);crc&=0xFFFF;}return crc.toString(16).toUpperCase().padStart(4,'0');}
 function makePixCopyPaste(key,holder){
- const clean=s=>String(s||'').normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').replace(/[^A-Za-z0-9 $%*+\\-./:]/g,' ').replace(/\\s+/g,' ').trim().toUpperCase();
+ const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9 $%*+-./:]/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
  const name=(clean(holder)||'ADA-M').slice(0,25),city='MANAUS';
  const merchant=pixField('00','br.gov.bcb.pix')+pixField('01',key);
  const additional=pixField('05','***');
