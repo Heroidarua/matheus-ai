@@ -32,7 +32,7 @@ _CURRENT_CONFIG = re.compile(
 
 
 _SECURITY_RESEARCH_INTENT = re.compile(
-    r"\b(?:audit(?:ar|oria)?|analis(?:ar|e)|inspecion(?:ar|e)|valid(?:ar|e)|"
+    r"\b(?:audit(?:ar|e|oria)?|analis(?:ar|e)|inspecion(?:ar|e)|valid(?:ar|e)|"
     r"detect(?:ar|e)|identific(?:ar|e)|verific(?:ar|e)|test(?:ar|e)|"
     r"escane(?:ar|ie)|scan|pentest|investig(?:ar|ue)|"
     r"procur(?:ar|e)\s+(?:falhas|vulnerabilidades)|"
