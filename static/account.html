@@ -53,7 +53,8 @@ function show(data){const a=data.access||{};$('account-state').textContent=a.aut
 function pixField(id,value){const v=String(value);const n=new TextEncoder().encode(v).length;return id+String(n).padStart(2,'0')+v;}
 function crc16(payload){let crc=0xFFFF;for(const byte of new TextEncoder().encode(payload)){crc^=byte<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1);crc&=0xFFFF;}return crc.toString(16).toUpperCase().padStart(4,'0');}
 function makePixCopyPaste(key){
- const name='ADA-M',city='MANAUS';
+ // O campo EMV 59 (nome do recebedor) aceita no máximo 25 caracteres.
+ const name='MATHEUS CARLOS MARINHO',city='MANAUS';
  const merchant=pixField('00','br.gov.bcb.pix')+pixField('01',key);
  const additional=pixField('05','***');
  const payload=pixField('00','01')+pixField('01','11')+pixField('26',merchant)+pixField('52','0000')+pixField('53','986')+pixField('54','20.00')+pixField('58','BR')+pixField('59',name)+pixField('60',city)+pixField('62',additional)+'6304';
