@@ -309,7 +309,7 @@ _SHELL_COMMAND_PREFIX = re.compile(
     r"^(?:\$\s*)?(?:pwd|ls|cd|cat|head|tail|find|grep|rg|echo|printf|whoami|id|uname|"
     r"python(?:3)?|pip(?:3)?|node|npm|npx|git|pytest|which|whereis|env|printenv|ada-admin|nmap|nc|netcat|sqlmap|nikto|gobuster|jq|"
     r"mkdir|touch|cp|mv|chmod|curl|wget|apt(?:-get)?|sudo|bash|sh|make|cmake|"
-    r"gcc|g\+\+|date|df|free|ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
+    r"gcc|g\+\+|date|df|free|systemctl|service|journalctl|ss|hostname|uptime|lsof|ip|dig|openssl|ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
     re.IGNORECASE,
 )
 
@@ -324,7 +324,8 @@ def _raw_shell_command(message: str) -> str:
         if first_newline >= 0 and closing > first_newline:
             value = value[first_newline + 1:closing].strip()
     if _SHELL_COMMAND_PREFIX.match(value):
-        return value.removeprefix("$ ").strip()
+        candidate = value.removeprefix("$ ").strip()
+        return candidate if _is_shell_command_payload(candidate) else ""
     return ""
 
 
@@ -475,6 +476,36 @@ def is_terminal_task(message: str) -> bool:
     ))
 
 
+def _strip_command_list_marker(line: str) -> str:
+    return re.sub(r"^\s*\d+[.)]\s*", "", line.strip())
+
+
+def _is_shell_command_line(line: str) -> bool:
+    candidate = _strip_command_list_marker(line)
+    return bool(
+        _SHELL_COMMAND_PREFIX.match(candidate)
+        or re.match(r"^(?:&&|\|\||\|)\s*\S", candidate)
+        or re.match(r"^(?:then|do|done|fi|esac|else|elif|\{|\}|\)|#)", candidate)
+    )
+
+
+def _is_shell_command_payload(command: str) -> bool:
+    """Reject model tool arguments that mix a shell command with user-facing prose."""
+    if not isinstance(command, str) or not command.strip() or len(command) > 4000:
+        return False
+    lines = [line.strip() for line in command.splitlines() if line.strip()]
+    if not lines or not _is_shell_command_line(lines[0]):
+        return False
+    prose = re.compile(
+        r"^(?:\d+[.)]\s+|[-*]\s+)?"
+        r"(?:retorne|retornar|apresente|apresentar|informe|informar|"
+        r"mostre|mostrar|explique|comandos?\s*:|"
+        r"c[oó]digo de sa[ií]da|workspace\s*:|resultado(?:s)?\s*:)",
+        re.IGNORECASE,
+    )
+    return not any(prose.search(line) for line in lines[1:])
+
+
 def is_terminal_tool_call_authorized(
     message: str,
     command: str,
@@ -497,6 +528,9 @@ def is_terminal_tool_call_authorized(
         checker = admin_commands.get(normalized)
         original_text = re.sub(r"\s+", " ", str(message or "").strip().casefold())
         return bool(checker and (checker(message) or normalized in original_text))
+
+    if not _is_shell_command_payload(command):
+        return False
 
     if is_security_audit_request(message):
         if not is_authorized_security_audit_request(message):
@@ -594,28 +628,48 @@ def extract_terminal_command(message: str) -> str | None:
         re.IGNORECASE | re.DOTALL,
     )
     if fenced:
-        command = fenced.group(1).strip()
+        command_lines = [line.rstrip() for line in fenced.group(1).splitlines() if line.strip()]
+        if not command_lines or not all(_is_shell_command_line(line) for line in command_lines):
+            return None
+        command = "\n".join(command_lines).strip()
     else:
-        inline = re.search(r"`([^\`\n]{2,})`", message)
+        inline = re.search(r"`([^`\n]{2,})`", message)
         if inline:
             command = inline.group(1).strip()
         else:
-            match = re.search(
-                r"\b(?:terminal|shell|comando(?:s)?|execute|executa|rode|rodar)\b"
-                r"[^:\n]{0,100}[:\n]\s*(.+)$",
-                message,
-                re.IGNORECASE | re.DOTALL,
-            )
-            if not match:
-                match = re.search(
+            # Extraia somente linhas que parecem comandos. Nunca envie para o Bash
+            # títulos, numeração ou instruções como "Retorne a saída original".
+            command_lines: list[str] = []
+            found_command = False
+            for raw_line in message.splitlines():
+                candidate = raw_line.strip()
+                if not found_command and ":" in candidate and not _is_shell_command_line(candidate):
+                    candidate = candidate.split(":", 1)[-1].strip()
+                if not candidate:
+                    if found_command:
+                        break
+                    continue
+                if _is_shell_command_line(candidate):
+                    found_command = True
+                    command_lines.append(_strip_command_list_marker(candidate))
+                    continue
+                if found_command:
+                    break
+            # Uma lista com vários comandos deve ser planejada pelo agente em
+            # etapas, não achatada em uma única string de shell.
+            if not command_lines:
+                # Preserve the concise legacy form: "Use o terminal e execute pwd".
+                direct = re.search(
                     r"\b(?:execute|executa|executar|rode|rodar)\s+"
-                    r"(?:o seguinte comando[: ]+)?(.+)$",
+                    r"(?:o seguinte comando[: ]+)?([^\n]+)$",
                     message,
-                    re.IGNORECASE | re.DOTALL,
+                    re.IGNORECASE,
                 )
-            if not match:
+                if direct and _is_shell_command_line(direct.group(1).strip()):
+                    command_lines = [direct.group(1).strip()]
+            if len(command_lines) != 1:
                 return None
-            command = match.group(1).strip()
+            command = command_lines[0]
 
     if command.startswith("$ "):
         command = command[2:].lstrip()
@@ -628,7 +682,7 @@ def extract_terminal_command(message: str) -> str | None:
         r"python(?:3)?|pip(?:3)?|node|npm|npx|git|pytest|pytest-asyncio|ada-admin|"
         r"which|whereis|env|printenv|mkdir|touch|cp|mv|chmod|curl|wget|nmap|nc|netcat|sqlmap|nikto|gobuster|jq|"
         r"apt(?:-get)?|sudo|bash|sh|make|cmake|gcc|g\+\+|date|df|free|"
-        r"ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
+        r"systemctl|service|journalctl|ss|hostname|uptime|lsof|ip|dig|openssl|ps|top|du|tar|zip|unzip|timeout|export|source|test|true|false)\b",
         first,
     ) and not any(token in command for token in ("&&", "||", "|", ";", ">", "<")):
         return None
@@ -694,6 +748,7 @@ def browser_task_plan(message: str) -> tuple[str, int | None]:
 AGENT_TOOLS_SPEC = """
 MODO AGENTE — FERRAMENTAS DISPONÍVEIS
 - AUTONOMIA E EXECUÇÃO REAL: quando o usuário pedir em linguagem natural para usar uma ferramenta Linux (por exemplo Nmap, Gobuster, Nikto, SQLMap, Netcat, curl ou jq), trate isso como uma tarefa de execução e chame a ferramenta terminal. Não responda apenas com instruções, não simule comandos nem resultados. Se faltar alvo, caminho, parâmetro essencial ou confirmação de escopo, pergunte somente o dado necessário; depois execute no Executor real e baseie a resposta em stdout, stderr e exit_code. Se o binário não existir, mostre a falha real e não invente instalação.
+- HIGIENE DE COMANDOS: o campo args.command deve conter SOMENTE código/comando shell executável. Nunca inclua títulos, numeração de listas, explicações ou instruções ao usuário (por exemplo "Comandos:", "Retorne a saída", "Apresente o resultado" ou "Código de saída"). Em solicitações com vários comandos, emita uma chamada terminal por comando e aguarde o resultado antes da próxima; não copie a mensagem inteira do usuário para args.command. Se não conseguir isolar um comando válido, peça esclarecimento em vez de executar texto.
 - AUTONOMIA MULTIETAPAS: para tarefas de desenvolvimento, diagnóstico e automação, inspecione o ambiente, planeje, execute etapas pequenas, valide cada resultado, corrija falhas recuperáveis e continue até concluir ou encontrar um bloqueio real. Não encerre com um plano quando o usuário pediu execução.
 - Criação de arquivos: sempre use create_file com name (incluindo extensão) e content quando o usuário pedir para criar, gerar, montar, produzir, salvar ou exportar qualquer arquivo. Formatos aceitos: TXT, MD, CSV, JSON, HTML, XML, PY, JS, CSS, YAML, SQL, LOG, PDF, DOCX, XLSX e PPTX. Para planilhas use XLSX/CSV; para documentos editáveis use DOCX; para apresentações use PPTX. Não responda apenas com o conteúdo no chat, não simule a criação e não invente links. Após executar create_file, confirme somente o arquivo retornado pela ferramenta.
 FERRAMENTAS LINUX PREVISTAS PARA O EXECUTOR:
