@@ -37,7 +37,6 @@ button.secondary{background:transparent;color:var(--text);border:1px solid var(-
 <label for="pix-copy-code">Pix Copia e Cola — R$ 20,00</label><input id="pix-copy-code" readonly>
 <div class="actions"><button type="button" id="copy-pix">Copiar Pix com valor de R$ 20,00</button></div>
 <p class="muted">Cole o código no campo Pix Copia e Cola do aplicativo do seu banco. O valor de R$ 20,00 já estará preenchido.</p>
-<div id="pix-holder" class="muted"></div>
 <div id="payment-upload-area" class="hidden">
 <label for="pix-proof">Enviar comprovante (PDF, JPG, PNG ou WEBP — até 5 MB)</label>
 <input id="pix-proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
@@ -53,15 +52,14 @@ async function api(path,options={}){const r=await fetch(path,{credentials:'same-
 function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Conta criada. O acesso pago será liberado após a confirmação do pagamento e aprovação administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
 function pixField(id,value){const v=String(value);const n=new TextEncoder().encode(v).length;return id+String(n).padStart(2,'0')+v;}
 function crc16(payload){let crc=0xFFFF;for(const byte of new TextEncoder().encode(payload)){crc^=byte<<8;for(let i=0;i<8;i++)crc=(crc&0x8000)?((crc<<1)^0x1021):(crc<<1);crc&=0xFFFF;}return crc.toString(16).toUpperCase().padStart(4,'0');}
-function makePixCopyPaste(key,holder){
- const clean=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^A-Za-z0-9 $%*+-./:]/g,' ').replace(/\s+/g,' ').trim().toUpperCase();
- const name=(clean(holder)||'ADA-M').slice(0,25),city='MANAUS';
+function makePixCopyPaste(key){
+ const name='ADA-M',city='MANAUS';
  const merchant=pixField('00','br.gov.bcb.pix')+pixField('01',key);
  const additional=pixField('05','***');
  const payload=pixField('00','01')+pixField('01','11')+pixField('26',merchant)+pixField('52','0000')+pixField('53','986')+pixField('54','20.00')+pixField('58','BR')+pixField('59',name)+pixField('60',city)+pixField('62',additional)+'6304';
  return payload+crc16(payload);
 }
-async function loadPix(){try{const p=await api('/api/access/pix');$('pix-copy-code').value=makePixCopyPaste(p.pix_key,p.pix_holder);$('pix-instructions').textContent=p.instructions;$('pix-holder').textContent=p.pix_holder?'Titular: '+p.pix_holder:'';}catch(e){$('pix-instructions').textContent=e.message;}}
+async function loadPix(){try{const p=await api('/api/access/pix');$('pix-copy-code').value=makePixCopyPaste(p.pix_key);$('pix-instructions').textContent=p.instructions;}catch(e){$('pix-instructions').textContent=e.message;}}
 async function loadPayments(){try{const d=await api('/api/access/payments/me');$('payment-history').textContent=d.payments.length?'Pagamentos: '+d.payments.map(p=>({pending:'aguardando análise',approved:'aprovado',rejected:'rejeitado'}[p.status]+' — '+p.price)).join(' | '):'Nenhum comprovante enviado.';}catch(e){$('payment-history').textContent='';}}
 async function refresh(){try{const d=await api('/api/access/me');show(d);$('payment-upload-area').classList.toggle('hidden',!d.access?.authenticated||!!d.access?.paid_access);if(d.access?.authenticated)await loadPayments();}catch(e){$('account-state').textContent=e.message;}}
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Entrando...';try{await api('/api/access/login',{method:'POST',body:JSON.stringify({email:$('login-email').value,password:$('login-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
