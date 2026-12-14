@@ -10,6 +10,7 @@ from app.agent_runtime import (
     is_security_audit_request,
     is_browser_task,
     is_terminal_task,
+    is_terminal_tool_call_authorized,
     normalize_tool_url,
     required_browser_actions,
     browser_task_plan,
@@ -785,3 +786,22 @@ Texto com `código` e ~~conteúdo removido~~.
     assert "**" not in extracted
     assert "##" not in extracted
     assert "~~" not in extracted
+
+
+
+@pytest.mark.parametrize("message,command,required,expected", [
+    ("Pesquise notícias sobre example.com", "id", False, False),
+    ("Faça um pentest em example.com", "nmap -sV example.com", True, False),
+    ("Faça um pentest no meu domínio example.com, tenho autorização", "nmap -sV example.com", True, True),
+    ("Faça uma auditoria no meu site", "rm -rf /tmp/test", True, False),
+    ("Faça uma auditoria no meu site", "nmap -A example.com", True, False),
+    ("Faça uma auditoria no meu site", "curl -X POST https://example.com", True, False),
+    ("Execute ada-admin install-tools na VPS", "ada-admin install-tools", True, True),
+    ("Verifique os serviços da minha VPS", "ada-admin install-tools", True, False),
+])
+def test_terminal_execution_is_authorized_by_task_and_command(
+    message, command, required, expected
+):
+    assert is_terminal_tool_call_authorized(
+        message, command, terminal_required=required
+    ) is expected
