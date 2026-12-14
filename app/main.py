@@ -3212,8 +3212,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not is_terminal_configured():
                 return (
                     "❌ **Terminal indisponível:** o executor não está configurado. Confira ADA_EXECUTOR_URL, "
-                    "ADA_EXECUTOR_TOKEN, CF_ACCESS_CLIENT_ID e CF_ACCESS_CLIENT_SECRET no Render; "
-                    "ou as credenciais do Render Sandbox, caso esteja usando esse modo."
+                    "e ADA_EXECUTOR_TOKEN no arquivo /opt/ada-m/.env da VPS. "
+                    "Confirme também se ada-executor.service está ativo em 127.0.0.1:8000."
                 ), {"model": active_model_name}
             explicit_command = extract_terminal_command(last_user_message) if not resume_agent_job else None
             if explicit_command:
@@ -4685,8 +4685,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not is_terminal_configured():
                 return (
                     "❌ **Terminal indisponível:** o executor não está configurado. Confira ADA_EXECUTOR_URL, "
-                    "ADA_EXECUTOR_TOKEN, CF_ACCESS_CLIENT_ID e CF_ACCESS_CLIENT_SECRET no Render; "
-                    "ou as credenciais do Render Sandbox, caso esteja usando esse modo."
+                    "e ADA_EXECUTOR_TOKEN no arquivo /opt/ada-m/.env da VPS. "
+                    "Confirme também se ada-executor.service está ativo em 127.0.0.1:8000."
                 ), {"model": active_model_name}
             explicit_command = extract_terminal_command(last_user_message) if not resume_agent_job else None
             if explicit_command:
