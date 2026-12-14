@@ -15,6 +15,47 @@ from app.access_control import _admin, _db, _ensure
 router = APIRouter(tags=["ADA-M Pix"])
 DEFAULT_PIX_KEY = "562cc2de-7775-4303-9ec5-866f19d9b2c0"
 MONTHLY_PRICE_CENTS = 2000
+PIX_HOLDER = "MATHEUS CARLOS MARINHO"
+PIX_CITY = "MANAUS"
+
+
+def _pix_field(field_id: str, value: str) -> str:
+    length = len(value.encode("utf-8"))
+    if length > 99:
+        raise ValueError("Campo Pix excede o limite do padrão EMV.")
+    return f"{field_id}{length:02d}{value}"
+
+
+def _pix_crc16(payload: str) -> str:
+    crc = 0xFFFF
+    for byte in payload.encode("utf-8"):
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return f"{crc:04X}"
+
+
+def build_pix_copy_paste(pix_key: str) -> str:
+    """Gera BR Code Pix estático com valor fixo e CRC16/CCITT-FALSE."""
+    key = pix_key.strip()
+    if key != DEFAULT_PIX_KEY:
+        raise ValueError("A chave Pix configurada não corresponde à chave validada da ADA-M.")
+    merchant = _pix_field("00", "br.gov.bcb.pix") + _pix_field("01", key)
+    additional = _pix_field("05", "***")
+    payload = (
+        _pix_field("00", "01")
+        + _pix_field("01", "11")
+        + _pix_field("26", merchant)
+        + _pix_field("52", "0000")
+        + _pix_field("53", "986")
+        + _pix_field("54", "20.00")
+        + _pix_field("58", "BR")
+        + _pix_field("59", PIX_HOLDER)
+        + _pix_field("60", PIX_CITY)
+        + _pix_field("62", additional)
+        + "6304"
+    )
+    return payload + _pix_crc16(payload)
 MAX_PROOF_BYTES = 5 * 1024 * 1024
 ALLOWED_PROOFS = {
     "application/pdf": (".pdf", b"%PDF-"),
@@ -46,9 +87,25 @@ def _ensure_pix(cur) -> None:
         )
     """)
     cur.execute("""
-        INSERT INTO ada_m_pix_settings(id,pix_key,instructions)
-        VALUES(1,%s,%s) ON CONFLICT(id) DO NOTHING
-    """, (DEFAULT_PIX_KEY, "Pague R$ 20,00 pelo Pix e envie o comprovante. A liberação é manual após a conferência."))
+        INSERT INTO ada_m_pix_settings(id,pix_key,pix_holder,instructions)
+        VALUES(1,%s,%s,%s) ON CONFLICT(id) DO NOTHING
+    """, (DEFAULT_PIX_KEY, PIX_HOLDER, "Pague R$ 20,00 pelo Pix e envie o comprovante. A liberação é manual após a conferência."))
+    # Migração única: corrige também instalações que já tinham uma configuração
+    # antiga gravada no banco, sem sobrescrever futuras alterações feitas pelo ADM.
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS ada_m_pix_migrations (
+            version TEXT PRIMARY KEY,
+            applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+    """)
+    cur.execute("SELECT 1 FROM ada_m_pix_migrations WHERE version='pix-key-2026-12-14'")
+    if not cur.fetchone():
+        cur.execute("""
+            UPDATE ada_m_pix_settings
+            SET pix_key=%s,pix_holder=%s,price_cents=2000,updated_at=NOW()
+            WHERE id=1
+        """, (DEFAULT_PIX_KEY, PIX_HOLDER))
+        cur.execute("INSERT INTO ada_m_pix_migrations(version) VALUES('pix-key-2026-12-14')")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS ada_m_pix_payments (
             id CHAR(32) PRIMARY KEY,
@@ -92,7 +149,12 @@ def public_pix_info() -> dict[str, Any]:
             with conn.cursor() as cur:
                 _ensure_pix(cur)
                 cfg = _settings(cur)
-        return {"pix_key": cfg["pix_key"], "instructions": cfg["instructions"],
+        try:
+            copy_paste = build_pix_copy_paste(cfg["pix_key"])
+        except ValueError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"pix_key": cfg["pix_key"], "pix_copy_paste": copy_paste,
+                "pix_holder": PIX_HOLDER, "instructions": cfg["instructions"],
                 "price_cents": cfg["price_cents"],
                 "price": cfg["price"], "plan": "Mensal"}
     finally:
