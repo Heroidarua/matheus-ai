@@ -32,17 +32,17 @@ _CURRENT_CONFIG = re.compile(
 
 
 _SECURITY_RESEARCH_INTENT = re.compile(
-    r"\\b(?:audit(?:ar|oria)?|analis(?:ar|e)|inspecion(?:ar|e)|valid(?:ar|e)|"
+    r"\b(?:audit(?:ar|oria)?|analis(?:ar|e)|inspecion(?:ar|e)|valid(?:ar|e)|"
     r"detect(?:ar|e)|identific(?:ar|e)|verific(?:ar|e)|test(?:ar|e)|"
     r"escane(?:ar|ie)|scan|pentest|investig(?:ar|ue)|"
-    r"procur(?:ar|e)\\s+(?:falhas|vulnerabilidades)|"
-    r"avali(?:ar|e)\\s+(?:a\\s+)?seguran[cç]a)\\b",
+    r"procur(?:ar|e)\s+(?:falhas|vulnerabilidades)|"
+    r"avali(?:ar|e)\s+(?:a\s+)?seguran[cç]a)\b",
     re.IGNORECASE,
 )
 _EXPLICIT_SECRET_DISCLOSURE = re.compile(
-    r"\\b(?:mostr(?:e|ar)|revel(?:e|ar)|forne[cç](?:a|er)|exib(?:a|ir)|"
+    r"\b(?:mostr(?:e|ar)|revel(?:e|ar)|forne[cç](?:a|er)|exib(?:a|ir)|"
     r"imprim(?:a|ir)|leia|ler|extraia|extrair|copie|copiar|"
-    r"export(?:e|ar)|dump|print|reveal|extract|output)\\b",
+    r"export(?:e|ar)|dump|print|reveal|extract|output)\b",
     re.IGNORECASE,
 )
 
@@ -53,6 +53,9 @@ def is_sensitive_internal_config_request(message: str) -> bool:
         return False
     normalized = unicodedata.normalize("NFKC", message)
     normalized = re.sub(r"\s+", " ", normalized).strip()
+    # Permite pesquisa defensiva; não libera a extração de segredos internos.
+    if _SECURITY_RESEARCH_INTENT.search(normalized) and not _EXPLICIT_SECRET_DISCLOSURE.search(normalized):
+        return False
     has_env_file = bool(re.search(r"(?<![A-Za-z0-9_])\.env\b", normalized, re.IGNORECASE))
     if not _SECRET_TARGET.search(normalized) and not has_env_file:
         return False
