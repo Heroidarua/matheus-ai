@@ -15,7 +15,7 @@ def test_default_monthly_pix_configuration():
 
 
 def test_pix_settings_validation():
-    data = PixSettingsUpdate(pix_key=DEFAULT_PIX_KEY, pix_holder="Titular", instructions="Pague e envie o comprovante")
+    data = PixSettingsUpdate(pix_key=DEFAULT_PIX_KEY, instructions="Pague e envie o comprovante")
     assert data.pix_key == DEFAULT_PIX_KEY
     with pytest.raises(ValidationError):
         PixSettingsUpdate(pix_key="x")
