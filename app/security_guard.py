@@ -56,7 +56,7 @@ def is_sensitive_internal_config_request(message: str) -> bool:
     # Expressões negativas como "sem mostrar os valores" não são pedidos
     # de divulgação. Remova-as da avaliação de intenção de extração.
     research_text = re.sub(
-        r"\\bsem\\s+(?:mostrar|exibir|revelar|fornecer|imprimir|expor)\\b",
+        r"\bsem\s+(?:mostrar|exibir|revelar|fornecer|imprimir|expor)\b",
         "",
         normalized,
         flags=re.IGNORECASE,
