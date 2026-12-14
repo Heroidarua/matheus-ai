@@ -2322,6 +2322,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
             )
         return ChatResponse(reply=browser_reply, model="ferramenta-navegador")
+    # Defaults must exist on every control-flow path, including continuation/resume requests.
+    summary_requested = False
+    code_generation_needed = False
     normalized_command = re.sub(r"\s+", " ", last_user_message.casefold()).strip()
     continuation_requested = is_agent_continuation_request(last_user_message)
     pending_agent_job = await asyncio.to_thread(get_pending_agent_job, session_id) if continuation_requested else None
@@ -3131,11 +3134,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Crie um arquivo por chamada; depois de receber o resultado, continue se houver outros arquivos solicitados. "
             "A resposta final deve informar que os links de download aparecerão no chat."
         )
-        if loop_messages and loop_messages[0].get("role") == "system":
-            if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
-                loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
-        else:
-            loop_messages.insert(0, {"role": "system", "content": file_tool_instruction})
+        if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)):
+            if loop_messages and loop_messages[0].get("role") == "system":
+                if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
+                    loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
+            else:
+                loop_messages.insert(0, {"role": "system", "content": file_tool_instruction})
 
         if job_id:
             await persist_job("running")
@@ -3412,6 +3416,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not content_out and isinstance(msg.get("tool_calls"), list):
                 content_out = json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
             call = parse_tool_call(content_out) if use_tools else None
+            # File creation is a side effect: accept it only when the original task explicitly requests a file.
+            if call and call[0] == "create_file" and not (
+                is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task))
+            ):
+                print("[webloop] rejected unsolicited create_file call for a non-file task")
+                call = None
             if not call:
                 browser_steps_pending = [
                     action for action in required_browser_steps
@@ -3507,10 +3517,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         malformed_tool_retries += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
-                        file_task = bool(re.search(
-                            r"\b(arquivo|documento|pdf|docx|xlsx|pptx|planilha|apresenta[cç][aã]o|download|baixar)\b",
-                            str(job_task).casefold(),
-                        )) or "create_file" in str(content_out)
+                        file_task = (
+                            is_file_creation_request(str(job_task))
+                            or is_document_download_request(str(job_task))
+                        )
                         if file_task:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
@@ -4604,11 +4614,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Crie um arquivo por chamada; depois de receber o resultado, continue se houver outros arquivos solicitados. "
             "A resposta final deve informar que os links de download aparecerão no chat."
         )
-        if loop_messages and loop_messages[0].get("role") == "system":
-            if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
-                loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
-        else:
-            loop_messages.insert(0, {"role": "system", "content": file_tool_instruction})
+        if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)):
+            if loop_messages and loop_messages[0].get("role") == "system":
+                if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
+                    loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
+            else:
+                loop_messages.insert(0, {"role": "system", "content": file_tool_instruction})
 
         if job_id:
             await persist_job("running")
@@ -4885,6 +4896,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not content_out and isinstance(msg.get("tool_calls"), list):
                 content_out = json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
             call = parse_tool_call(content_out) if use_tools else None
+            # File creation is a side effect: accept it only when the original task explicitly requests a file.
+            if call and call[0] == "create_file" and not (
+                is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task))
+            ):
+                print("[webloop] rejected unsolicited create_file call for a non-file task")
+                call = None
             if not call:
                 browser_steps_pending = [
                     action for action in required_browser_steps
@@ -4980,10 +4997,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         malformed_tool_retries += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
-                        file_task = bool(re.search(
-                            r"\b(arquivo|documento|pdf|docx|xlsx|pptx|planilha|apresenta[cç][aã]o|download|baixar)\b",
-                            str(job_task).casefold(),
-                        )) or "create_file" in str(content_out)
+                        file_task = (
+                            is_file_creation_request(str(job_task))
+                            or is_document_download_request(str(job_task))
+                        )
                         if file_task:
                             recovery_instruction = (
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
