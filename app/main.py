@@ -3978,21 +3978,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         raise HTTPException(
             status_code=502,
             detail="Não foi possível obter uma resposta válida do modelo. Confira o provedor, o modelo e a chave configurada.",
-        )                "Antes de qualquer teste ativo, obtenha hostname/URL exato e escopo de portas, caminhos e contas de teste; "
-                "não amplie o escopo por conta própria. Em alvos próprios/autorizados, PERMITA testes controlados de bypass via URL: "
-                "path traversal e normalização/codificação simples ou dupla de caminhos, parâmetros duplicados, alternate methods, "
-                "manipulação de IDs para validar IDOR com contas de teste, redirects, validação de autenticação/autorização e regras de WAF "
-                "com payloads inofensivos. Registre requisição, resposta e evidência; não acesse dados reais de terceiros. "
-                "Não faça força bruta, tentativa de senhas, persistência, execução de comandos remotos, dump de banco, exfiltração, "
-                "alterações destrutivas ou obtenção de shell. Se um teste exigir impacto ou acesso a dados reais, pare e peça autorização/conta de teste."
-"
-            )
-        else:
-            system_prompt += (
-                "\n\nPEDIDO DE TESTE DE SEGURANÇA: não afirme que executou ou que está conectado. "
-                "Antes de usar o terminal, peça confirmação explícita de que o usuário é proprietário ou tem autorização, "
-                "além do hostname/URL exato e do escopo permitido. Não faça nenhuma varredura até receber esses dados."
-            )
+        )
     if should_search and not search_unavailable:
         system_prompt += (
             "\n\n" + WEB_TOOLS_SPEC +
