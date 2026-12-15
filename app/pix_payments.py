@@ -19,6 +19,43 @@ router = APIRouter(tags=["ADA-M Pagamentos"])
 MONTHLY_PRICE_CENTS = 2000
 DEFAULT_PIX_KEY = "562cc2de-7775-4303-9ec5-866f19d9b2c0"
 MAX_PROOF_BYTES = 5 * 1024 * 1024
+
+PIX_MERCHANT_NAME = "MATHEUS MARINHO"
+PIX_MERCHANT_CITY = "MANAUS"
+
+
+def _emv_field(tag: str, value: str) -> str:
+    return f"{tag}{len(value.encode('utf-8')):02d}{value}"
+
+
+def _crc16_ccitt(payload: str) -> str:
+    crc = 0xFFFF
+    for byte in payload.encode("utf-8"):
+        crc ^= byte << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) & 0xFFFF if crc & 0x8000 else (crc << 1) & 0xFFFF
+    return f"{crc:04X}"
+
+
+def build_pix_copy_paste(pix_key: str | None = None) -> str:
+    key = (pix_key or os.getenv("ADA_PIX_KEY", DEFAULT_PIX_KEY)).strip()
+    merchant_account = _emv_field("00", "br.gov.bcb.pix") + _emv_field("01", key)
+    additional_data = _emv_field("05", "***")
+    payload = (
+        _emv_field("00", "01")
+        + _emv_field("01", "11")
+        + _emv_field("26", merchant_account)
+        + _emv_field("52", "0000")
+        + _emv_field("53", "986")
+        + _emv_field("54", "20.00")
+        + _emv_field("58", "BR")
+        + _emv_field("59", PIX_MERCHANT_NAME)
+        + _emv_field("60", PIX_MERCHANT_CITY)
+        + _emv_field("62", additional_data)
+    )
+    return payload + "6304" + _crc16_ccitt(payload + "6304")
+
+
 ALLOWED_PROOF_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
 PROOF_SIGNATURES = {"image/jpeg": lambda data: data.startswith(bytes.fromhex("ffd8ff")), "image/png": lambda data: data.startswith(bytes.fromhex("89504e470d0a1a0a")), "image/webp": lambda data: len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"}
 
@@ -80,6 +117,7 @@ def public_pix_info() -> dict[str, Any]:
     return {
         "provider": "Pix", "price_cents": MONTHLY_PRICE_CENTS, "price": "R$ 20,00",
         "plan": "Mensal", "pix_key": os.getenv("ADA_PIX_KEY", DEFAULT_PIX_KEY).strip(),
+        "pix_copy_paste": build_pix_copy_paste(),
         "instructions": "Faça um Pix de R$ 20,00 para a chave informada, depois envie o comprovante. O acesso será liberado após conferência manual."
     }
 
@@ -112,6 +150,7 @@ def create_pix_payment(request: Request) -> dict[str, Any]:
         return {
             "payment_id": payment_id, "status": "pending", "price": "R$ 20,00",
             "pix_key": os.getenv("ADA_PIX_KEY", DEFAULT_PIX_KEY).strip(),
+            "pix_copy_paste": build_pix_copy_paste(),
             "message": "Solicitação criada. Faça o Pix de R$ 20,00 e envie o comprovante."
         }
     finally:
