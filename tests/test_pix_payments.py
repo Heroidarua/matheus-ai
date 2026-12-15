@@ -22,7 +22,7 @@ def test_pix_copy_paste_has_fixed_amount_and_merchant():
     payload = build_pix_copy_paste()
     assert "540520.00" in payload
     assert "5802BR" in payload
-    assert "5914MATHEUS MARINHO" in payload
+    assert "5915MATHEUS MARINHO" in payload
     assert "6006MANAUS" in payload
     assert "562cc2de-7775-4303-9ec5-866f19d9b2c0" in payload
     assert payload.endswith(_crc16_ccitt(payload[:-4]))
