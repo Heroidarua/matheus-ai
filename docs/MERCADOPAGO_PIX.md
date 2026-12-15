@@ -1,6 +1,6 @@
 # Pix manual — ADA-M
 
-A assinatura mensal custa R$ 20,00. O usuário autenticado copia a chave Pix configurada, realiza a transferência no aplicativo do banco e envia o comprovante na página Minha conta.
+A assinatura mensal custa R$ 20,00. O usuário autenticado copia a chave Pix configurada, realiza a transferência no aplicativo do banco e envia uma foto ou captura de tela do comprovante.
 
 ## Configuração
 
@@ -17,7 +17,7 @@ Se ADA_PIX_KEY não estiver definida, a aplicação usa a chave Pix aleatória p
 
 1. O usuário solicita o pagamento Pix de R$ 20,00.
 2. A ADA-M cria uma solicitação pendente associada à conta.
-3. O usuário envia comprovante JPG, PNG, WEBP ou PDF (máximo 5 MB).
+3. O usuário envia uma imagem JPG, PNG ou WEBP do comprovante (máximo 5 MB). PDFs e outros documentos são recusados pela interface e pela API; a API valida a assinatura real do arquivo para impedir que um PDF seja enviado com MIME de imagem.
 4. O comprovante fica em diretório privado e só pode ser consultado por administrador autenticado.
 5. O administrador confere o crédito diretamente no banco e clica em “Confirmar Pix e liberar 30 dias”.
 6. A assinatura é ativada por 30 dias. O comprovante sozinho nunca libera acesso.
