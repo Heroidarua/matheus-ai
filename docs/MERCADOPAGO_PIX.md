@@ -1,38 +1,25 @@
-# Mercado Pago Checkout Pro — ADA-M
+# Pix manual — ADA-M
 
-A ADA-M cria um checkout individual de R$ 20,00 por conta usando a API de Preferências do Checkout Pro (POST /checkout/preferences). O comprador é redirecionado ao ambiente seguro do Mercado Pago e pode escolher Pix, cartão ou outro meio habilitado na conta.
+A assinatura mensal custa R$ 20,00. O usuário autenticado copia a chave Pix configurada, realiza a transferência no aplicativo do banco e envia o comprovante na página Minha conta.
 
-## Variáveis de ambiente no VPS
+## Configuração
 
-Configure no arquivo de ambiente protegido do serviço:
+Opcionalmente, configure a chave no ambiente protegido do serviço:
 
 ```env
-MERCADOPAGO_ACCESS_TOKEN=APP_USR-...
-MERCADOPAGO_WEBHOOK_SECRET=...
-ADA_PUBLIC_BASE_URL=https://o00o.com.br
+ADA_PIX_KEY=562cc2de-7775-4303-9ec5-866f19d9b2c0
+ADA_PRIVATE_DIR=/opt/ada-m/private
 ```
 
-Nunca coloque credenciais no Git, frontend, logs ou mensagens. O token de teste só funciona no ambiente de teste; use credenciais de produção separadas para cobrar usuários reais.
+Se ADA_PIX_KEY não estiver definida, a aplicação usa a chave Pix aleatória padrão cadastrada para a ADA-M. Não são necessárias credenciais do Mercado Pago, Access Token, Client Secret ou webhook.
 
-## Webhook
+## Aprovação
 
-Configure a URL HTTPS:
+1. O usuário solicita o pagamento Pix de R$ 20,00.
+2. A ADA-M cria uma solicitação pendente associada à conta.
+3. O usuário envia comprovante JPG, PNG, WEBP ou PDF (máximo 5 MB).
+4. O comprovante fica em diretório privado e só pode ser consultado por administrador autenticado.
+5. O administrador confere o crédito diretamente no banco e clica em “Confirmar Pix e liberar 30 dias”.
+6. A assinatura é ativada por 30 dias. O comprovante sozinho nunca libera acesso.
 
-https://o00o.com.br/api/webhooks/mercadopago
-
-Na aplicação Mercado Pago, ative o evento **Pagamentos (payment)** para o ambiente correspondente e copie a assinatura secreta para MERCADOPAGO_WEBHOOK_SECRET. A preferência também inclui notification_url.
-
-## Fluxo
-
-1. Usuário autenticado solicita o checkout individual.
-2. ADA-M cria uma preferência com item fixo de R$ 20,00, e-mail do usuário e referência externa aleatória.
-3. O navegador redireciona o usuário para init_point do Mercado Pago.
-4. Mercado Pago envia o webhook; ADA-M valida a assinatura e consulta GET /v1/payments/{id}.
-5. Apenas pagamentos aprovados, em BRL, no valor exato de R$ 20,00 e associados à referência externa de uma cobrança pendente mudam para paid.
-6. O administrador aprova manualmente no painel; somente então a assinatura mensal é ativada por 30 dias.
-
-O retorno do navegador ao site não é considerado prova de pagamento. A aprovação depende exclusivamente da consulta servidor-a-servidor ao Mercado Pago.
-
-## Testes
-
-Use Access Token de teste e usuários de teste do Mercado Pago. Configure também a URL de webhook no ambiente de teste. Não use credenciais de produção em testes e não aprove pagamentos pendentes.
+A chave Pix é uma chave de transferência. O app do banco do pagador pode pedir confirmação dos dados do recebedor antes de concluir.
