@@ -13,12 +13,12 @@ button{padding:11px 14px;border:0;border-radius:10px;background:#856044;color:wh
 button.secondary{background:transparent;color:var(--text);border:1px solid var(--border)}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.actions button{flex:1}
 .status{margin-top:14px;padding:12px;border-radius:10px;background:var(--panel2);font-size:13px;line-height:1.5;white-space:pre-wrap}
-.hidden{display:none!important}.muted{color:var(--muted);font-size:12px}a{color:var(--text)}
+.hidden{display:none!important}.muted{color:var(--muted);font-size:12px}a{color:var(--text)}.pix-key{padding:12px;border:1px dashed var(--border);border-radius:10px;overflow-wrap:anywhere;font-weight:700}
 </style></head>
 <body><main>
 <a class="muted" href="/">← Voltar para ADA-M</a>
 <section class="panel" style="margin-top:14px">
-<h1>Minha conta</h1><p>Crie sua conta para associar sua sessão da ADA-M. A assinatura poderá ser liberada pela administração após a confirmação do pagamento.</p>
+<h1>Minha conta</h1><p>Crie sua conta para acompanhar sua assinatura e os pagamentos.</p>
 <div id="account-state" class="status">Verificando conta...</div>
 <div id="auth-forms">
 <form id="login-form"><h2 style="font-size:16px;margin:20px 0 8px">Entrar</h2>
@@ -33,25 +33,31 @@ button.secondary{background:transparent;color:var(--text);border:1px solid var(-
 <div id="logout-area" class="actions hidden"><button class="secondary" id="logout-button" type="button">Sair da conta</button></div>
 <section id="pix-area" class="status" style="margin-top:16px">
 <h2 style="font-size:17px;margin:0 0 8px">Assinatura mensal — R$ 20,00</h2>
-<p id="pix-instructions">Carregando Mercado Pago...</p>
-<div class="actions"><button type="button" id="generate-pix">Pagar R$ 20,00 no Mercado Pago</button></div>
-<p class="muted">Você será direcionado ao checkout seguro do Mercado Pago. Escolha Pix, cartão ou outro meio disponível. A ADA-M confirma o pagamento automaticamente; não envie comprovante. A assinatura será liberada após aprovação manual.</p>
+<p>1. Faça um Pix de R$ 20,00 usando a chave abaixo.</p>
+<div id="pix-key" class="pix-key">Carregando chave Pix...</div>
+<div class="actions"><button type="button" class="secondary" id="copy-pix">Copiar chave Pix</button><button type="button" id="start-pix">Já fiz o Pix</button></div>
+<form id="proof-form" class="hidden">
+<label for="proof-file">2. Envie o comprovante (JPG, PNG, WEBP ou PDF; até 5 MB)</label>
+<input id="proof-file" type="file" accept="image/jpeg,image/png,image/webp,application/pdf" required>
+<div class="actions"><button type="submit" id="send-proof">Enviar comprovante</button></div>
+</form>
 <div id="payment-history" class="muted" style="margin-top:12px"></div>
 </section>
 <div id="status" class="status" role="status" aria-live="polite">A assinatura ainda não foi ativada.</div>
 </section></main>
 <script>
-const $=id=>document.getElementById(id);
+const $=id=>document.getElementById(id);let pixKey='',paymentId='';
 async function api(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Não foi possível concluir a solicitação.');return d;}
-function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Conta criada. O acesso pago será liberado após a confirmação do pagamento e aprovação administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
-async function loadPix(){try{const p=await api('/api/access/pix');$('pix-instructions').textContent=p.instructions+'\\nValor: '+p.price+' — '+p.provider;}catch(e){$('pix-instructions').textContent=e.message;}}
-async function generatePix(){const b=$('generate-pix');b.disabled=true;$('status').textContent='Preparando checkout seguro...';try{const d=await api('/api/access/pix',{method:'POST'});$('status').textContent=d.message;await loadPayments();if(d.checkout_url)window.location.assign(d.checkout_url);}catch(e){$('status').textContent=e.message;}finally{b.disabled=false;}}
-async function loadPayments(){try{const d=await api('/api/access/payments/me');$('payment-history').textContent=d.payments.length?'Pagamentos: '+d.payments.map(p=>({pending:'aguardando pagamento',paid:'pagamento recebido — aguardando aprovação administrativa',approved:'aprovado e liberado',rejected:'rejeitado'}[p.status]+' — '+p.price)).join(' | '):'Nenhum pagamento iniciado.';}catch(e){$('payment-history').textContent='';}}
-async function refresh(){try{const d=await api('/api/access/me');show(d);$('generate-pix').classList.toggle('hidden',!d.access?.authenticated||!!d.access?.paid_access);if(d.access?.authenticated)await loadPayments();}catch(e){$('account-state').textContent=e.message;}}
+function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Faça o Pix e envie o comprovante. A liberação ocorre após conferência administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
+async function loadPix(){try{const p=await api('/api/access/pix');pixKey=p.pix_key;$('pix-key').textContent=pixKey;}catch(e){$('pix-key').textContent=e.message;}}
+async function startPix(){try{const d=await api('/api/access/pix',{method:'POST'});paymentId=d.payment_id;$('proof-form').classList.remove('hidden');$('status').textContent=d.message+'\\nAnexe o comprovante abaixo.';await loadPayments();}catch(e){$('status').textContent=e.message;}}
+async function loadPayments(){try{const d=await api('/api/access/payments/me');$('payment-history').textContent=d.payments.length?'Histórico: '+d.payments.map(p=>({pending:p.proof_uploaded?'comprovante enviado — aguardando conferência':'aguardando comprovante',approved:'aprovado e liberado',rejected:'rejeitado',paid:'aguardando conferência'}[p.status]+' — '+p.price)).join(' | '):'Nenhum pagamento iniciado.';}catch(e){$('payment-history').textContent='';}}
+async function refresh(){try{const d=await api('/api/access/me');show(d);$('pix-area').classList.toggle('hidden',!d.access?.authenticated||!!d.access?.paid_access);if(d.access?.authenticated)await loadPayments();}catch(e){$('account-state').textContent=e.message;}}
+$('copy-pix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(pixKey);$('status').textContent='Chave Pix copiada.';}catch(e){$('status').textContent='Não foi possível copiar automaticamente. Selecione e copie a chave.';}});
+$('start-pix').addEventListener('click',startPix);
+$('proof-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('proof-file').files[0];if(!file||!paymentId)return;$('send-proof').disabled=true;$('status').textContent='Enviando comprovante...';try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=reject;reader.readAsDataURL(file);});const d=await api('/api/access/pix/'+encodeURIComponent(paymentId)+'/proof',{method:'POST',body:JSON.stringify({filename:file.name,content_type:file.type,data_base64:data})});$('status').textContent=d.message;$('proof-form').classList.add('hidden');await loadPayments();}catch(err){$('status').textContent=err.message;}finally{$('send-proof').disabled=false;}});
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Entrando...';try{await api('/api/access/login',{method:'POST',body:JSON.stringify({email:$('login-email').value,password:$('login-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
 $('register-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Criando conta...';try{await api('/api/access/register',{method:'POST',body:JSON.stringify({email:$('register-email').value,password:$('register-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
 $('logout-button').addEventListener('click',async()=>{try{await api('/api/access/logout',{method:'POST'});await refresh();}catch(e){$('status').textContent=e.message;}});
-
-$('generate-pix').addEventListener('click',generatePix);
 loadPix();refresh();
 </script></body></html>
