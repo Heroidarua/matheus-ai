@@ -33,15 +33,14 @@ button.secondary{background:transparent;color:var(--text);border:1px solid var(-
 <div id="logout-area" class="actions hidden"><button class="secondary" id="logout-button" type="button">Sair da conta</button></div>
 <section id="pix-area" class="status" style="margin-top:16px">
 <h2 style="font-size:17px;margin:0 0 8px">Assinatura mensal — R$ 20,00</h2>
-<p id="pix-instructions">Carregando dados do Pix...</p>
-<label for="pix-copy-code">Pix Copia e Cola — R$ 20,00</label><input id="pix-copy-code" readonly>
-<div class="actions"><button type="button" id="copy-pix">Copiar Pix com valor de R$ 20,00</button></div>
-<p class="muted">Cole o código no campo Pix Copia e Cola do aplicativo do seu banco. O valor de R$ 20,00 já estará preenchido.</p>
-<div id="payment-upload-area" class="hidden">
-<label for="pix-proof">Enviar comprovante (PDF, JPG, PNG ou WEBP — até 5 MB)</label>
-<input id="pix-proof" type="file" accept="application/pdf,image/jpeg,image/png,image/webp">
-<div class="actions"><button type="button" id="send-proof">Enviar comprovante</button></div>
+<p id="pix-instructions">Carregando Mercado Pago...</p>
+<div class="actions"><button type="button" id="generate-pix">Gerar meu Pix de R$ 20,00</button></div>
+<div id="pix-payment-box" class="hidden">
+<img id="pix-qr" alt="QR Code Pix" style="display:block;width:min(240px,100%);margin:14px auto;border-radius:12px;background:#fff;padding:8px">
+<label for="pix-copy-code">Pix Copia e Cola</label><input id="pix-copy-code" readonly>
+<div class="actions"><button type="button" id="copy-pix">Copiar Pix Copia e Cola</button></div>
 </div>
+<p class="muted">Pague pelo aplicativo do banco. O Mercado Pago confirma automaticamente o recebimento; não é necessário enviar comprovante. A assinatura será liberada após sua aprovação manual.</p>
 <div id="payment-history" class="muted" style="margin-top:12px"></div>
 </section>
 <div id="status" class="status" role="status" aria-live="polite">A assinatura ainda não foi ativada.</div>
@@ -58,7 +57,7 @@ $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('status
 $('register-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Criando conta...';try{await api('/api/access/register',{method:'POST',body:JSON.stringify({email:$('register-email').value,password:$('register-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
 $('logout-button').addEventListener('click',async()=>{try{await api('/api/access/logout',{method:'POST'});await refresh();}catch(e){$('status').textContent=e.message;}});
 
-$('copy-pix').addEventListener('click',async()=>{const field=$('pix-copy-code');try{await navigator.clipboard.writeText(field.value);$('status').textContent='Pix Copia e Cola de R$ 20,00 copiado. Cole no campo Pix do seu banco.';}catch(e){field.select();document.execCommand('copy');$('status').textContent='Pix Copia e Cola de R$ 20,00 copiado. Cole no campo Pix do seu banco.';}});
+$('copy-pix').addEventListener('click',async()=>{const field=$('pix-copy-code');if(!field.value)return;try{await navigator.clipboard.writeText(field.value);$('status').textContent='Pix Copia e Cola copiado.';}catch(e){field.select();document.execCommand('copy');$('status').textContent='Pix Copia e Cola copiado.';}});
 $('generate-pix').addEventListener('click',generatePix);
 loadPix();refresh();
 </script></body></html>
