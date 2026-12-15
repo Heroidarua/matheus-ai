@@ -19,7 +19,8 @@ router = APIRouter(tags=["ADA-M Pagamentos"])
 MONTHLY_PRICE_CENTS = 2000
 DEFAULT_PIX_KEY = "562cc2de-7775-4303-9ec5-866f19d9b2c0"
 MAX_PROOF_BYTES = 5 * 1024 * 1024
-ALLOWED_PROOF_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp", "application/pdf": ".pdf"}
+ALLOWED_PROOF_TYPES = {"image/jpeg": ".jpg", "image/png": ".png", "image/webp": ".webp"}
+PROOF_SIGNATURES = {"image/jpeg": lambda data: data.startswith(bytes.fromhex("ffd8ff")), "image/png": lambda data: data.startswith(bytes.fromhex("89504e470d0a1a0a")), "image/webp": lambda data: len(data) >= 12 and data.startswith(b"RIFF") and data[8:12] == b"WEBP"}
 
 
 class PaymentDecision(BaseModel):
@@ -124,13 +125,15 @@ def upload_pix_proof(payment_id: str, data: ProofUpload, request: Request) -> di
         raise HTTPException(status_code=404, detail="Pagamento não encontrado.")
     suffix = ALLOWED_PROOF_TYPES.get(data.content_type.lower())
     if not suffix:
-        raise HTTPException(status_code=415, detail="Envie uma imagem JPG, PNG, WEBP ou um PDF.")
+        raise HTTPException(status_code=415, detail="PDFs não são aceitos. Envie somente uma imagem JPG, PNG ou WEBP do comprovante.")
     try:
         raw = base64.b64decode(data.data_base64, validate=True)
     except (binascii.Error, ValueError):
         raise HTTPException(status_code=422, detail="Arquivo de comprovante inválido.")
     if not raw or len(raw) > MAX_PROOF_BYTES:
-        raise HTTPException(status_code=413, detail="O comprovante deve ter até 5 MB.")
+        raise HTTPException(status_code=413, detail="A imagem do comprovante deve ter até 5 MB.")
+    if not PROOF_SIGNATURES[data.content_type.lower()](raw):
+        raise HTTPException(status_code=415, detail="Arquivo inválido: envie uma imagem JPG, PNG ou WEBP. PDFs não são aceitos.")
     path = _private_dir() / f"{payment_id}{suffix}"
     conn = _db()
     try:
