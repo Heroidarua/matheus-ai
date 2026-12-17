@@ -16,5 +16,11 @@ object SecureStore {
     }
     fun base(context: Context) = prefs(context).getString("base", "https://o00o.com.br") ?: "https://o00o.com.br"
     fun cookie(context: Context) = prefs(context).getString("cookie", "") ?: ""
-    fun clear(context: Context) { prefs(context).edit().remove("cookie").apply() }
+    fun snapshot(context: Context) = prefs(context).getString("monitor_snapshot", "") ?: ""
+    fun saveSnapshot(context: Context, value: String) {
+        prefs(context).edit().putString("monitor_snapshot", value).apply()
+    }
+    fun clear(context: Context) {
+        prefs(context).edit().remove("cookie").remove("monitor_snapshot").apply()
+    }
 }
