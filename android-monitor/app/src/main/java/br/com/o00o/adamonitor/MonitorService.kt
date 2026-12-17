@@ -187,8 +187,12 @@ class MonitorService : Service() {
 
     private fun idsFrom(array: JSONArray): Set<String> {
         val result = mutableSetOf<String>()
-        for (i in 0 until array.length()) result.add(array.optJSONObject(i)?.optString("id").orEmpty())
-        return result.filter { it.isNotBlank() }.toSet()
+        for (i in 0 until array.length()) {
+            val value = array.opt(i)
+            val id = if (value is JSONObject) value.optString("id") else value?.toString().orEmpty()
+            if (id.isNotBlank() && id != "null") result.add(id)
+        }
+        return result
     }
 
     private fun refresh() {
@@ -259,7 +263,6 @@ class MonitorService : Service() {
                     .put("payment_states", currentPaymentStates)
                 SecureStore.saveSnapshot(this, newSnapshot.toString())
 
-                val now = System.currentTimeMillis()
                 val activeCount = active.size
                 handler.post {
                     count = activeCount
