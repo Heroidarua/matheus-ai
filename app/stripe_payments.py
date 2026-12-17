@@ -8,7 +8,6 @@ import re
 import secrets
 import time
 from typing import Any
-from urllib.parse import urlencode
 
 import httpx
 from fastapi import APIRouter, HTTPException, Request
@@ -107,15 +106,6 @@ async def create_checkout(request: Request) -> dict[str, Any]:
                 account = cur.fetchone()
                 if not account or account[1] != "active":
                     raise HTTPException(status_code=403, detail="Conta inexistente ou suspensa.")
-                cur.execute("""
-                    SELECT stripe_session_id FROM ada_m_stripe_payments
-                    WHERE account_id=%s AND status='pending' AND created_at>NOW()-INTERVAL '24 hours'
-                    ORDER BY created_at DESC LIMIT 1
-                """, (account_id,))
-                existing = cur.fetchone()
-                if existing:
-                    cur.execute("SELECT stripe_session_id FROM ada_m_stripe_payments WHERE stripe_session_id=%s", (existing[0],))
-                    # Session URL is intentionally not persisted; create a fresh Checkout Session.
     finally:
         conn.close()
 
