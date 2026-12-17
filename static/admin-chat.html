@@ -140,5 +140,100 @@ $('refresh').addEventListener('click',refresh);
 $('logout').addEventListener('click',async()=>{try{await api('/api/admin/notifications/logout',{method:'POST'});}finally{location.reload();}});
 api('/api/admin/chat/history').then(dashboard).catch(()=>{});
 </script>
+
+<style>
+#ada-sub-fab{position:fixed;right:18px;bottom:20px;z-index:9998;width:58px;height:58px;border:0;border-radius:50%;background:#79563f;color:#fff;box-shadow:0 8px 28px #3b241f55;display:none;align-items:center;justify-content:center;font-size:23px}
+#ada-sub-fab .ada-count{position:absolute;right:-3px;top:-4px;min-width:21px;height:21px;padding:0 5px;border-radius:20px;background:#b83d32;color:#fff;font-size:11px;display:grid;place-items:center;border:2px solid #fffaf5}
+#ada-sub-panel{position:fixed;right:16px;bottom:90px;z-index:9999;width:min(370px,calc(100vw - 32px));max-height:min(65vh,560px);overflow:auto;background:var(--panel,#fffaf5);color:var(--text,#30251f);border:1px solid var(--border,#dfd2c5);border-radius:17px;box-shadow:0 14px 45px #30201838;padding:16px;display:none}
+#ada-sub-panel.open{display:block}
+#ada-sub-panel .ada-sub-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+#ada-sub-panel .ada-sub-head strong{font-size:15px}
+#ada-sub-panel .ada-sub-close{padding:5px 9px;background:transparent;color:var(--text);border:1px solid var(--border)}
+#ada-sub-panel .ada-sub-summary{font-size:12px;color:var(--muted);margin-bottom:10px}
+#ada-sub-panel .ada-sub-entry{padding:11px 0;border-top:1px solid var(--border);font-size:12px;overflow-wrap:anywhere}
+#ada-sub-panel .ada-sub-entry strong{display:block;font-size:13px;margin-bottom:4px}
+#ada-sub-panel .ada-sub-empty{font-size:12px;color:var(--muted);padding:12px 0}
+#ada-sub-panel .ada-sub-actions{display:flex;gap:8px;margin-top:10px}
+#ada-sub-panel .ada-sub-actions button{flex:1;font-size:12px}
+@media(max-width:520px){#ada-sub-fab{right:14px;bottom:16px}#ada-sub-panel{right:10px;bottom:84px}}
+</style>
+<button id="ada-sub-fab" type="button" aria-label="Abrir monitor de assinaturas" title="Assinaturas em tempo real">♙<span class="ada-count" id="ada-sub-count">0</span></button>
+<aside id="ada-sub-panel" aria-live="polite">
+ <div class="ada-sub-head"><strong>Monitor de assinaturas</strong><button class="ada-sub-close" id="ada-sub-close" type="button">Fechar</button></div>
+ <div class="ada-sub-summary" id="ada-sub-summary">Aguardando atualização…</div>
+ <div id="ada-sub-list" class="ada-sub-empty">Carregando assinantes…</div>
+ <div class="ada-sub-actions"><button id="ada-sub-refresh" type="button" class="secondary">Atualizar agora</button><button id="ada-sub-manage" type="button">Ver gestão completa</button></div>
+</aside>
+<script>
+(()=>{
+ const fab=document.getElementById('ada-sub-fab'),panel=document.getElementById('ada-sub-panel');
+ if(!fab||!panel)return;
+ const $=id=>document.getElementById(id);
+ let baseline=null,activeIds=new Set(),timer=null,refreshing=false;
+ const fmt=v=>v?new Date(v).toLocaleString('pt-BR'):'Sem data';
+ function openPanel(){panel.classList.add('open');}
+ function closePanel(){panel.classList.remove('open');}
+ function showNotice(email){
+   if('Notification'in window&&Notification.permission==='granted'){
+     try{new Notification('Nova assinatura na ADA-M',{body:email+' está com acesso ativo.',icon:'/static/ada-m-icon.png'});}catch(_){}
+   }
+ }
+ async function update(){
+   if(refreshing||!document.getElementById('dashboard')||document.getElementById('dashboard').classList.contains('hidden'))return;
+   refreshing=true;
+   try{
+     const response=await fetch('/api/admin/access/accounts?q=',{credentials:'same-origin',cache:'no-store'});
+     if(!response.ok)throw new Error(response.status===401?'Sessão administrativa expirada.':'Falha ao consultar assinaturas.');
+     const data=await response.json(),accounts=Array.isArray(data.accounts)?data.accounts:[];
+     const now=Date.now();
+     const active=accounts.filter(a=>a.account_status==='active'&&a.subscription_status==='active'&&a.expires_at&&new Date(a.expires_at).getTime()>now);
+     const nextIds=new Set(active.map(a=>a.id));
+     if(baseline!==null){
+       active.forEach(a=>{if(!activeIds.has(a.id))showNotice(a.email);});
+     }
+     activeIds=nextIds;baseline=true;
+     $('ada-sub-count').textContent=String(active.length);
+     $('ada-sub-summary').textContent=active.length+' assinatura(s) ativa(s) · Atualizado '+new Date().toLocaleTimeString('pt-BR');
+     const list=$('ada-sub-list');list.replaceChildren();
+     if(!active.length){list.className='ada-sub-empty';list.textContent='Nenhuma assinatura ativa encontrada nas 100 contas mais recentes.';}
+     else{
+       list.className='';
+       active.sort((a,b)=>new Date(b.created_at)-new Date(a.created_at)).forEach(a=>{
+         const row=document.createElement('div');row.className='ada-sub-entry';
+         const email=document.createElement('strong');email.textContent=a.email;
+         const detail=document.createElement('span');detail.textContent='Ativa · válida até '+fmt(a.expires_at);
+         row.append(email,detail);list.append(row);
+       });
+     }
+   }catch(e){$('ada-sub-summary').textContent=e.message;}
+   finally{refreshing=false;}
+ }
+ fab.addEventListener('click',()=>{panel.classList.toggle('open');if(panel.classList.contains('open'))update();});
+ $('ada-sub-close').addEventListener('click',closePanel);
+ $('ada-sub-refresh').addEventListener('click',update);
+ $('ada-sub-manage').addEventListener('click',()=>{closePanel();document.getElementById('access-panel')?.scrollIntoView({behavior:'smooth'});});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
+ const originalDashboard=window.__adaDashboardMonitorStarted;
+ function start(){
+   fab.style.display='flex';update();
+   if(timer)clearInterval(timer);
+   timer=setInterval(update,30000);
+ }
+ const observer=new MutationObserver(()=>{
+   const dash=document.getElementById('dashboard');
+   if(dash&&!dash.classList.contains('hidden'))start();
+   else{fab.style.display='none';closePanel();if(timer){clearInterval(timer);timer=null;}}
+ });
+ const dash=document.getElementById('dashboard');
+ if(dash)observer.observe(dash,{attributes:true,attributeFilter:['class']});
+ if(dash&&!dash.classList.contains('hidden'))start();
+ fab.addEventListener('contextmenu',e=>e.preventDefault());
+ if('Notification'in window&&Notification.permission==='default'){
+   // A permissão é solicitada somente após toque explícito no botão.
+   fab.addEventListener('dblclick',()=>Notification.requestPermission(),{once:true});
+ }
+})();
+</script>
+
 </body>
 </html>
