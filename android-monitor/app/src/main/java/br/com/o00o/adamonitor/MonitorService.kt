@@ -201,7 +201,7 @@ class MonitorService : Service() {
         thread {
             try {
                 val accountsJson = fetchJson("/api/admin/access/accounts?q=", cookie)
-                val paymentsJson = fetchJson("/api/admin/pix/payments?status=all", cookie)
+                val paymentsJson = fetchJson("/api/admin/stripe/payments?status=all", cookie)
                 val accounts = accountsJson.optJSONArray("accounts") ?: JSONArray()
                 val payments = paymentsJson.optJSONArray("payments") ?: JSONArray()
 
@@ -232,27 +232,24 @@ class MonitorService : Service() {
                     val id = payment.optString("id")
                     if (id.isBlank()) continue
                     val status = payment.optString("status", "unknown")
-                    val proofUploaded = payment.optBoolean("proof_available", false)
+                    
                     val email = payment.optString("email", "Conta ADA-M")
                     val previous = oldPaymentStates.optJSONObject(id)
-                    currentPaymentStates.put(id, JSONObject().put("status", status).put("proof", proofUploaded))
+                    currentPaymentStates.put(id, JSONObject().put("status", status))
 
                     if (!initialized || previous == null) {
-                        if (initialized && status == "pending") {
-                            notifyEvent("pix_request_$id", "Nova solicitação Pix", "$email · R$ 20,00")
+                        if (initialized && status == "paid_pending_approval") {
+                            notifyEvent("stripe_paid_$id", "Pagamento Stripe confirmado", "$email · R$ 20,00 — aguardando sua aprovação")
                         }
                         continue
                     }
                     val previousStatus = previous.optString("status")
-                    val previousProof = previous.optBoolean("proof", false)
-                    if (!previousProof && proofUploaded) {
-                        notifyEvent("pix_proof_$id", "Comprovante Pix enviado", "$email · aguardando conferência")
-                    }
                     if (previousStatus != status) {
                         when (status) {
-                            "paid" -> notifyEvent("pix_paid_$id", "Pix confirmado", "$email · pagamento marcado como recebido")
+                            "paid_pending_approval" -> notifyEvent("stripe_paid_$id", "Pagamento Stripe confirmado", "$email · R$ 20,00 — aguardando sua aprovação")
                             "approved" -> notifyEvent("subscription_$id", "Assinatura liberada", "$email · acesso aprovado")
-                            "rejected" -> notifyEvent("pix_rejected_$id", "Pagamento recusado", email)
+                            "rejected" -> notifyEvent("stripe_rejected_$id", "Pagamento rejeitado", email)
+                            "failed" -> notifyEvent("stripe_failed_$id", "Pagamento não concluído", email)
                         }
                     }
                 }
@@ -284,7 +281,7 @@ class MonitorService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         val channel = "ada_monitor_events"
         if (Build.VERSION.SDK_INT >= 26) {
-            manager.createNotificationChannel(NotificationChannel(channel, "Cadastros, Pix e assinaturas", NotificationManager.IMPORTANCE_HIGH))
+            manager.createNotificationChannel(NotificationChannel(channel, "Cadastros, pagamentos Stripe e assinaturas", NotificationManager.IMPORTANCE_HIGH))
         }
         manager.notify(
             key.hashCode(),
