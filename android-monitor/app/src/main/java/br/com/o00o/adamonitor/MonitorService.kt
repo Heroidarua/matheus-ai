@@ -238,15 +238,16 @@ class MonitorService : Service() {
                     currentPaymentStates.put(id, JSONObject().put("status", status))
 
                     if (!initialized || previous == null) {
-                        if (initialized && status == "paid_pending_approval") {
-                            notifyEvent("stripe_paid_$id", "Pagamento Stripe confirmado", "$email · R$ 20,00 — aguardando sua aprovação")
+                        if (initialized && status == "activated") {
+                            notifyEvent("subscription_$id", "Assinatura liberada automaticamente", "$email · acesso ativo por 30 dias")
                         }
                         continue
                     }
                     val previousStatus = previous.optString("status")
                     if (previousStatus != status) {
                         when (status) {
-                            "paid_pending_approval" -> notifyEvent("stripe_paid_$id", "Pagamento Stripe confirmado", "$email · R$ 20,00 — aguardando sua aprovação")
+                            "activated" -> notifyEvent("subscription_$id", "Assinatura liberada automaticamente", "$email · acesso ativo por 30 dias")
+                            "paid_pending_approval" -> notifyEvent("stripe_paid_$id", "Pagamento Stripe confirmado", "$email · registro antigo")
                             "approved" -> notifyEvent("subscription_$id", "Assinatura liberada", "$email · acesso aprovado")
                             "rejected" -> notifyEvent("stripe_rejected_$id", "Pagamento rejeitado", email)
                             "failed" -> notifyEvent("stripe_failed_$id", "Pagamento não concluído", email)
