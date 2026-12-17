@@ -62,7 +62,7 @@ from app.long_term_memory import (
 from app.live_voice import router as live_voice_router
 from app.notifications import router as notifications_router
 from app.access_control import router as access_control_router, require_chat_access
-from app.pix_payments import router as pix_payments_router
+from app.stripe_payments import router as stripe_payments_router
 from app.api_reverse_engineer import analyze_har, generate_python_client
 
 # Rate limiting: 10 requests por minuto por IP
@@ -203,7 +203,7 @@ async def security_headers_middleware(request: Request, call_next):
 app.include_router(live_voice_router)
 app.include_router(notifications_router)
 app.include_router(access_control_router)
-app.include_router(pix_payments_router)
+app.include_router(stripe_payments_router)
 app.add_middleware(
     SessionMiddleware,
     secret_key=os.getenv("GITHUB_SESSION_SECRET") or secrets.token_urlsafe(48),
