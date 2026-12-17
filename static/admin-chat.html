@@ -162,7 +162,7 @@ api('/api/admin/chat/history').then(dashboard).catch(()=>{});
  <div class="ada-sub-head"><strong>Monitor de assinaturas</strong><button class="ada-sub-close" id="ada-sub-close" type="button">Fechar</button></div>
  <div class="ada-sub-summary" id="ada-sub-summary">Aguardando atualização…</div>
  <div id="ada-sub-list" class="ada-sub-empty">Carregando assinantes…</div>
- <div class="ada-sub-actions"><button id="ada-sub-refresh" type="button" class="secondary">Atualizar agora</button><button id="ada-sub-manage" type="button">Ver gestão completa</button></div>
+ <div class="ada-sub-actions"><button id="ada-sub-refresh" type="button" class="secondary">Atualizar agora</button><button id="ada-sub-alerts" type="button" class="secondary">Ativar alertas</button><button id="ada-sub-manage" type="button">Ver gestão completa</button></div>
 </aside>
 <script>
 (()=>{
@@ -211,6 +211,7 @@ api('/api/admin/chat/history').then(dashboard).catch(()=>{});
  fab.addEventListener('click',()=>{panel.classList.toggle('open');if(panel.classList.contains('open'))update();});
  $('ada-sub-close').addEventListener('click',closePanel);
  $('ada-sub-refresh').addEventListener('click',update);
+ $('ada-sub-alerts').addEventListener('click',async()=>{if(!('Notification'in window)){alert('Este navegador não oferece notificações.');return;}const permission=await Notification.requestPermission();$('ada-sub-alerts').textContent=permission==='granted'?'Alertas ativados': 'Ativar alertas';});
  $('ada-sub-manage').addEventListener('click',()=>{closePanel();document.getElementById('access-panel')?.scrollIntoView({behavior:'smooth'});});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden)update();});
  const originalDashboard=window.__adaDashboardMonitorStarted;
@@ -228,10 +229,6 @@ api('/api/admin/chat/history').then(dashboard).catch(()=>{});
  if(dash)observer.observe(dash,{attributes:true,attributeFilter:['class']});
  if(dash&&!dash.classList.contains('hidden'))start();
  fab.addEventListener('contextmenu',e=>e.preventDefault());
- if('Notification'in window&&Notification.permission==='default'){
-   // A permissão é solicitada somente após toque explícito no botão.
-   fab.addEventListener('dblclick',()=>Notification.requestPermission(),{once:true});
- }
 })();
 </script>
 
