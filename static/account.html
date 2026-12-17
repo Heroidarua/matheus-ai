@@ -33,32 +33,23 @@ button.secondary{background:transparent;color:var(--text);border:1px solid var(-
 <div id="logout-area" class="actions hidden"><button class="secondary" id="logout-button" type="button">Sair da conta</button></div>
 <section id="pix-area" class="status" style="margin-top:16px">
 <h2 style="font-size:17px;margin:0 0 8px">Assinatura mensal — R$ 20,00</h2>
-<p>1. Copie o código Pix com o valor de R$ 20,00 já preenchido e cole no aplicativo do seu banco.</p>
-<div id="pix-copy-paste" class="pix-key" style="font-weight:500;max-height:110px;overflow:auto">Gerando código Pix...</div>
-<div class="actions"><button type="button" id="copy-pix">Copiar código Pix — R$ 20,00</button><button type="button" id="start-pix">Já fiz o Pix</button></div>
-<p class="muted">Chave Pix: <span id="pix-key"></span></p>
-<form id="proof-form" class="hidden">
-<label for="proof-file">2. Envie uma foto ou captura de tela do comprovante (somente JPG, PNG ou WEBP; até 5 MB)</label>
-<input id="proof-file" type="file" accept="image/jpeg,image/png,image/webp" required>
-<div class="actions"><button type="submit" id="send-proof">Enviar comprovante</button></div>
-</form>
+<p>Pagamento seguro pelo Stripe. Escolha Pix no checkout para pagar pelo aplicativo do seu banco.</p>
+<div class="actions"><button type="button" id="start-stripe">Pagar R$ 20,00 com Stripe</button></div>
+<p class="muted">Após a confirmação do Stripe, o pagamento aparecerá no painel ADM. O acesso será liberado somente depois da sua aprovação.</p>
 <div id="payment-history" class="muted" style="margin-top:12px"></div>
 </section>
 <div id="status" class="status" role="status" aria-live="polite">A assinatura ainda não foi ativada.</div>
 </section></main>
 <script>
-const $=id=>document.getElementById(id);let pixKey='',pixCopyPaste='',paymentId='';
+const $=id=>document.getElementById(id);
 async function api(path,options={}){const r=await fetch(path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.detail||'Não foi possível concluir a solicitação.');return d;}
-function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Faça o Pix e envie o comprovante. A liberação ocorre após conferência administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
-async function loadPix(){try{const p=await api('/api/access/pix');pixKey=p.pix_key;pixCopyPaste=p.pix_copy_paste;$('pix-key').textContent=pixKey;$('pix-copy-paste').textContent=pixCopyPaste||'Código Pix indisponível';}catch(e){$('pix-key').textContent=e.message;}}
-async function startPix(){try{const d=await api('/api/access/pix',{method:'POST'});paymentId=d.payment_id;$('proof-form').classList.remove('hidden');$('status').textContent=d.message+'\\nAnexe o comprovante abaixo.';await loadPayments();}catch(e){$('status').textContent=e.message;}}
-async function loadPayments(){try{const d=await api('/api/access/payments/me');$('payment-history').textContent=d.payments.length?'Histórico: '+d.payments.map(p=>({pending:p.proof_uploaded?'comprovante enviado — aguardando conferência':'aguardando comprovante',approved:'aprovado e liberado',rejected:'rejeitado',paid:'aguardando conferência'}[p.status]+' — '+p.price)).join(' | '):'Nenhum pagamento iniciado.';}catch(e){$('payment-history').textContent='';}}
+function show(data){const a=data.access||{};$('account-state').textContent=a.authenticated?'Conectado como '+a.email+'\\nSituação da conta: '+a.account_status+'\\nAssinatura: '+a.subscription_status+(a.expires_at?'\\nVálida até: '+new Date(a.expires_at).toLocaleString('pt-BR'):''):'Você ainda não entrou em uma conta.';$('auth-forms').classList.toggle('hidden',!!a.authenticated);$('logout-area').classList.toggle('hidden',!a.authenticated);$('status').textContent=a.paid_access?'Sua assinatura está ativa.':(a.authenticated?'Escolha o Stripe para pagar. O acesso depende da aprovação administrativa.':'Entre ou crie uma conta para acompanhar sua assinatura.');}
+async function startStripe(){try{$('start-stripe').disabled=true;$('status').textContent='Preparando checkout seguro...';const d=await api('/api/access/stripe/checkout',{method:'POST'});window.location.assign(d.checkout_url);}catch(e){$('status').textContent=e.message;$('start-stripe').disabled=false;}}
+async function loadPayments(){try{const d=await api('/api/access/stripe/payments/me');const labels={pending:'checkout iniciado',paid_pending_approval:'pagamento confirmado — aguardando sua aprovação',approved:'aprovado — assinatura liberada',rejected:'rejeitado',failed:'pagamento não concluído',expired:'checkout expirado'};$('payment-history').textContent=d.payments.length?'Histórico: '+d.payments.map(p=>(labels[p.status]||p.status)+' — '+p.price).join(' | '):'Nenhum pagamento iniciado.';}catch(e){$('payment-history').textContent='';}}
 async function refresh(){try{const d=await api('/api/access/me');show(d);$('pix-area').classList.toggle('hidden',!d.access?.authenticated||!!d.access?.paid_access);if(d.access?.authenticated)await loadPayments();}catch(e){$('account-state').textContent=e.message;}}
-$('copy-pix').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(pixCopyPaste);$('status').textContent='Código Pix Copia e Cola de R$ 20,00 copiado. Cole no aplicativo do seu banco.';}catch(e){$('status').textContent='Não foi possível copiar automaticamente. Selecione e copie a chave.';}});
-$('start-pix').addEventListener('click',startPix);
-$('proof-form').addEventListener('submit',async e=>{e.preventDefault();const file=$('proof-file').files[0];if(!file||!paymentId)return;$('send-proof').disabled=true;$('status').textContent='Enviando comprovante...';try{const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');reader.onerror=reject;reader.readAsDataURL(file);});const d=await api('/api/access/pix/'+encodeURIComponent(paymentId)+'/proof',{method:'POST',body:JSON.stringify({filename:file.name,content_type:file.type,data_base64:data})});$('status').textContent=d.message;$('proof-form').classList.add('hidden');await loadPayments();}catch(err){$('status').textContent=err.message;}finally{$('send-proof').disabled=false;}});
+$('start-stripe').addEventListener('click',startStripe);
 $('login-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Entrando...';try{await api('/api/access/login',{method:'POST',body:JSON.stringify({email:$('login-email').value,password:$('login-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
 $('register-form').addEventListener('submit',async e=>{e.preventDefault();$('status').textContent='Criando conta...';try{await api('/api/access/register',{method:'POST',body:JSON.stringify({email:$('register-email').value,password:$('register-password').value})});await refresh();}catch(err){$('status').textContent=err.message;}});
 $('logout-button').addEventListener('click',async()=>{try{await api('/api/access/logout',{method:'POST'});await refresh();}catch(e){$('status').textContent=e.message;}});
-loadPix();refresh();
+const stripeResult=new URLSearchParams(location.search).get('stripe');if(stripeResult==='success')$('status').textContent='Checkout concluído. Aguardando confirmação oficial do Stripe; depois, a aprovação administrativa.';else if(stripeResult==='cancel')$('status').textContent='Pagamento cancelado. Você pode tentar novamente.';refresh();
 </script></body></html>
