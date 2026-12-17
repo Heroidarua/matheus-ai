@@ -59,12 +59,12 @@ button:disabled{opacity:.55;cursor:wait}
 <h2>Contas e assinaturas</h2>
 <div class="actions"><input id="account-search" type="search" placeholder="Buscar por e-mail" style="flex:1;min-width:180px"><button type="button" class="secondary" id="search-accounts">Buscar</button></div>
 <div id="accounts-list" class="muted" style="margin-top:12px">Carregando contas...</div>
-<div class="notice">Os pagamentos confirmados pelo Stripe aparecem na seção abaixo. A aprovação continua manual e libera 30 dias de acesso.</div>
+<div class="notice">Os pagamentos confirmados pelo Stripe ativam automaticamente 30 dias de acesso. Use a gestão de contas para suspender ou reativar usuários.</div>
 </section>
 <section class="panel" id="stripe-admin">
 <h2>Pagamentos Stripe — R$ 20,00</h2>
 <p class="muted">O Stripe confirma o recebimento automaticamente pelo webhook. Aprove somente pagamentos com status confirmado para liberar 30 dias.</p>
-<div class="top"><h2>Pagamentos recebidos</h2><select id="stripe-filter" style="width:auto"><option value="paid_pending_approval">Aguardando sua aprovação</option><option value="approved">Aprovados</option><option value="rejected">Rejeitados</option><option value="all">Todos</option></select></div>
+<div class="top"><h2>Pagamentos recebidos</h2><select id="stripe-filter" style="width:auto"><option value="activated">Assinaturas ativadas</option><option value="paid_pending_approval">Pagamentos antigos pendentes</option><option value="approved">Aprovados (legado)</option><option value="rejected">Rejeitados</option><option value="all">Todos</option></select></div>
 <div class="actions"><button type="button" class="secondary" id="refresh-stripe">Atualizar pagamentos</button></div>
 <div id="stripe-payments-list" class="muted">Carregando pagamentos...</div>
 </section>
