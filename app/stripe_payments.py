@@ -53,6 +53,9 @@ def _ensure_stripe(cur) -> None:
         )
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS ada_m_stripe_payments_status_idx ON ada_m_stripe_payments(status,created_at DESC)")
+    # A cobrança passa a ser obrigatória no chat: sem assinatura ativa, o acesso fica bloqueado.
+    # O administrador ainda pode desligar essa exigência no painel de controle de acesso.
+    cur.execute("UPDATE ada_m_access_settings SET access_control_enforced=TRUE,updated_at=NOW() WHERE id=1")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS ada_m_stripe_events (
             event_id TEXT PRIMARY KEY,
@@ -333,7 +336,7 @@ def my_stripe_payments(request: Request) -> dict[str, Any]:
 @router.get("/api/admin/stripe/payments")
 def admin_stripe_payments(request: Request, status: str = "activated") -> dict[str, Any]:
     _admin(request)
-    allowed = {"pending", "paid_pending_approval", "approved", "rejected", "failed", "expired", "all"}
+    allowed = {"pending", "paid_pending_approval", "activated", "approved", "rejected", "failed", "expired", "all"}
     if status not in allowed:
         raise HTTPException(status_code=422, detail="Filtro inválido.")
     conn = _db()
