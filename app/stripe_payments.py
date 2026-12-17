@@ -53,9 +53,12 @@ def _ensure_stripe(cur) -> None:
         )
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS ada_m_stripe_payments_status_idx ON ada_m_stripe_payments(status,created_at DESC)")
-    # A cobrança passa a ser obrigatória no chat: sem assinatura ativa, o acesso fica bloqueado.
-    # O administrador ainda pode desligar essa exigência no painel de controle de acesso.
-    cur.execute("UPDATE ada_m_access_settings SET access_control_enforced=TRUE,updated_at=NOW() WHERE id=1")
+    # Só ativa a exigência de assinatura quando as duas credenciais de produção
+    # estão presentes; assim, uma implantação incompleta não bloqueia os usuários.
+    stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
+    webhook_key = os.getenv("STRIPE_WEBHOOK_SECRET", "").strip()
+    if stripe_key.startswith("sk_live_") and webhook_key.startswith("whsec_"):
+        cur.execute("UPDATE ada_m_access_settings SET access_control_enforced=TRUE,updated_at=NOW() WHERE id=1")
     cur.execute("""
         CREATE TABLE IF NOT EXISTS ada_m_stripe_events (
             event_id TEXT PRIMARY KEY,
