@@ -1,4 +1,4 @@
-"""Checkout Pix Stripe e aprovação manual de assinaturas ADA-M."""
+"""Checkout Stripe com ativação automática de assinaturas ADA-M."""
 from __future__ import annotations
 
 import hashlib
@@ -123,7 +123,7 @@ async def create_checkout(request: Request) -> dict[str, Any]:
         "line_items[0][price_data][currency]": "brl",
         "line_items[0][price_data][unit_amount]": str(MONTHLY_PRICE_CENTS),
         "line_items[0][price_data][product_data][name]": "Assinatura ADA-M — 30 dias",
-        "line_items[0][price_data][product_data][description]": "Acesso à ADA-M por 30 dias após aprovação administrativa.",
+        "line_items[0][price_data][product_data][description]": "Acesso à ADA-M por 30 dias após confirmação do pagamento.",
         "payment_intent_data[metadata][account_id]": account_id,
     }, idempotency_key="ada-m-checkout-" + account_id + "-" + secrets.token_hex(8))
 
@@ -189,21 +189,33 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
     obj = ((event.get("data") or {}).get("object") or {})
     if not event_id:
         raise HTTPException(status_code=400, detail="Evento sem identificador.")
-    if event_type not in {
+    supported = {
         "checkout.session.completed",
         "checkout.session.async_payment_succeeded",
         "checkout.session.async_payment_failed",
         "checkout.session.expired",
-    }:
+    }
+    if event_type not in supported:
         return {"received": True}
 
+    # Não processa sessões de teste, outros produtos/modos ou referências divergentes.
     session_id = str(obj.get("id") or "")
     metadata = obj.get("metadata") or {}
-    account_id = str(metadata.get("account_id") or obj.get("client_reference_id") or "")
-    payment_status = str(obj.get("payment_status") or "")
+    metadata_account = str(metadata.get("account_id") or "")
+    reference_account = str(obj.get("client_reference_id") or "")
+    if not session_id.startswith("cs_live_"):
+        raise HTTPException(status_code=400, detail="Sessão Stripe de produção inválida.")
+    if obj.get("livemode") is not True or obj.get("mode") != "payment":
+        raise HTTPException(status_code=400, detail="Sessão Stripe não corresponde a pagamento de produção.")
+    if not ACCOUNT_ID_RE.fullmatch(metadata_account) or metadata_account != reference_account:
+        raise HTTPException(status_code=400, detail="Referência da conta inválida no evento Stripe.")
     amount = int(obj.get("amount_total") or 0)
     currency = str(obj.get("currency") or "").lower()
-    if not session_id.startswith("cs_live_"):
+    if amount != MONTHLY_PRICE_CENTS or currency != "brl":
+        raise HTTPException(status_code=400, detail="Valor ou moeda do pagamento não corresponde ao plano ADA-M.")
+    payment_status = str(obj.get("payment_status") or "")
+    if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"} and payment_status != "paid":
+        # Pix pode concluir de forma assíncrona; completed com unpaid não libera nada.
         return {"received": True}
 
     conn = _db()
@@ -211,35 +223,85 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
         with conn:
             with conn.cursor() as cur:
                 _ensure_stripe(cur)
-                cur.execute("INSERT INTO ada_m_stripe_events(event_id,event_type) VALUES(%s,%s) ON CONFLICT(event_id) DO NOTHING RETURNING event_id", (event_id, event_type))
-                if not cur.fetchone():
+                cur.execute(
+                    "SELECT id FROM ada_m_stripe_events WHERE event_id=%s",
+                    (event_id,),
+                )
+                if cur.fetchone():
                     return {"received": True}
-                cur.execute("SELECT id,status FROM ada_m_stripe_payments WHERE stripe_session_id=%s FOR UPDATE", (session_id,))
+
+                cur.execute(
+                    "SELECT id,account_id,status FROM ada_m_stripe_payments WHERE stripe_session_id=%s FOR UPDATE",
+                    (session_id,),
+                )
                 payment = cur.fetchone()
-                if not payment:
-                    if not ACCOUNT_ID_RE.fullmatch(account_id) or amount != MONTHLY_PRICE_CENTS or currency != "brl":
-                        return {"received": True}
-                    cur.execute("SELECT email FROM ada_m_accounts WHERE id=%s", (account_id,))
+                if payment:
+                    payment_id, account_id, current_status = payment
+                    if account_id.strip() != metadata_account:
+                        raise HTTPException(status_code=400, detail="A sessão Stripe não pertence à conta informada.")
+                else:
+                    cur.execute("SELECT email,status FROM ada_m_accounts WHERE id=%s", (metadata_account,))
                     account = cur.fetchone()
                     if not account:
-                        return {"received": True}
+                        # Falha transacional: Stripe poderá reenviar após a conta/sessão ser reconciliada.
+                        raise HTTPException(status_code=500, detail="Conta da sessão Stripe ainda não encontrada.")
                     payment_id = secrets.token_hex(16)
+                    account_id = metadata_account
+                    current_status = "pending"
                     cur.execute("""
                         INSERT INTO ada_m_stripe_payments
                         (id,account_id,stripe_session_id,stripe_payment_intent,amount_cents,currency,status,customer_email,paid_at)
                         VALUES(%s,%s,%s,%s,%s,%s,'pending',%s,CASE WHEN %s THEN NOW() ELSE NULL END)
-                    """, (payment_id, account_id, session_id, obj.get("payment_intent"), amount, currency, account[0], payment_status == "paid"))
-                    payment = (payment_id, "pending")
-                if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"} and payment_status == "paid" and amount == MONTHLY_PRICE_CENTS and currency == "brl":
-                    cur.execute("""
-                        UPDATE ada_m_stripe_payments SET status='paid_pending_approval',
-                            stripe_payment_intent=COALESCE(%s,stripe_payment_intent),paid_at=COALESCE(paid_at,NOW())
-                        WHERE id=%s AND status IN ('pending','failed')
-                    """, (obj.get("payment_intent"), payment[0]))
+                    """, (
+                        payment_id, account_id, session_id, obj.get("payment_intent"),
+                        amount, currency, account[0], payment_status == "paid",
+                    ))
+
+                if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+                    # Uma assinatura por checkout. Eventos diferentes/repetidos da mesma sessão
+                    # não podem conceder períodos adicionais.
+                    if current_status not in {"activated", "approved"}:
+                        cur.execute("""
+                            WITH anchor AS (
+                                SELECT GREATEST(COALESCE(MAX(expires_at),NOW()),NOW()) AS starts_at
+                                FROM ada_m_subscriptions
+                                WHERE account_id=%s AND status='active'
+                            )
+                            INSERT INTO ada_m_subscriptions
+                                (account_id,status,starts_at,expires_at,payment_reference,admin_note)
+                            SELECT %s,'active',anchor.starts_at,
+                                   anchor.starts_at + INTERVAL '30 days',
+                                   %s,'Pagamento Stripe confirmado automaticamente.'
+                            FROM anchor
+                            WHERE NOT EXISTS (
+                                SELECT 1 FROM ada_m_subscriptions WHERE payment_reference=%s
+                            )
+                        """, (account_id, account_id, "stripe:" + payment_id, "stripe:" + payment_id))
+                        cur.execute("""
+                            UPDATE ada_m_stripe_payments
+                            SET status='activated',
+                                stripe_payment_intent=COALESCE(%s,stripe_payment_intent),
+                                paid_at=COALESCE(paid_at,NOW()),
+                                admin_note='Pagamento confirmado; assinatura ativada automaticamente por 30 dias.'
+                            WHERE id=%s
+                        """, (obj.get("payment_intent"), payment_id))
                 elif event_type == "checkout.session.async_payment_failed":
-                    cur.execute("UPDATE ada_m_stripe_payments SET status='failed' WHERE id=%s AND status='pending'", (payment[0],))
+                    cur.execute("""
+                        UPDATE ada_m_stripe_payments SET status='failed'
+                        WHERE id=%s AND status='pending'
+                    """, (payment_id,))
                 elif event_type == "checkout.session.expired":
-                    cur.execute("UPDATE ada_m_stripe_payments SET status='expired' WHERE id=%s AND status='pending'", (payment[0],))
+                    cur.execute("""
+                        UPDATE ada_m_stripe_payments SET status='expired'
+                        WHERE id=%s AND status='pending'
+                    """, (payment_id,))
+
+                # Registra o evento somente depois do processamento bem-sucedido,
+                # na mesma transação das alterações da assinatura.
+                cur.execute(
+                    "INSERT INTO ada_m_stripe_events(event_id,event_type) VALUES(%s,%s) ON CONFLICT(event_id) DO NOTHING",
+                    (event_id, event_type),
+                )
     finally:
         conn.close()
     return {"received": True}
@@ -269,7 +331,7 @@ def my_stripe_payments(request: Request) -> dict[str, Any]:
 
 
 @router.get("/api/admin/stripe/payments")
-def admin_stripe_payments(request: Request, status: str = "paid_pending_approval") -> dict[str, Any]:
+def admin_stripe_payments(request: Request, status: str = "activated") -> dict[str, Any]:
     _admin(request)
     allowed = {"pending", "paid_pending_approval", "approved", "rejected", "failed", "expired", "all"}
     if status not in allowed:
@@ -311,7 +373,7 @@ def approve_stripe_payment(payment_id: str, data: PaymentDecision, request: Requ
                 if not row:
                     raise HTTPException(status_code=404, detail="Pagamento não encontrado.")
                 if row[1] != "paid_pending_approval" or row[2] != MONTHLY_PRICE_CENTS or row[3] != "brl":
-                    raise HTTPException(status_code=409, detail="Somente pagamentos confirmados pelo Stripe podem ser aprovados.")
+                    raise HTTPException(status_code=409, detail="Pagamento ainda não foi confirmado pelo Stripe.")
                 account_id = row[0].strip()
                 cur.execute("""
                     UPDATE ada_m_stripe_payments SET status='approved',admin_note=%s,decided_at=NOW(),decided_by='admin'
