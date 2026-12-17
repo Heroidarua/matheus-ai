@@ -65,9 +65,9 @@ class MonitorService : Service() {
         val box=LinearLayout(this).apply { orientation=LinearLayout.VERTICAL; setPadding(24,20,24,20); setBackgroundColor(0xFFFFFAF5.toInt()); elevation=18f }
         val title=TextView(this).apply { text="ADA-M · ASSINATURAS"; textSize=16f; setTextColor(0xFF684B38.toInt()) }
         val summary=TextView(this).apply { text="$count assinatura(s) ativa(s)"; setTextColor(0xFF30251F.toInt()); setPadding(0,14,0,8) }
-        val refresh=TextView(this).apply { text="ATUALIZAR AGORA"; setTextColor(0xFF79563F.toInt()); setPadding(0,12,0,8); setOnClickListener { refresh() } }
+        val refreshBtn=TextView(this).apply { text="ATUALIZAR AGORA"; setTextColor(0xFF79563F.toInt()); setPadding(0,12,0,8); setOnClickListener { refresh() } }
         val site=TextView(this).apply { text="ABRIR PAINEL ADM"; setTextColor(0xFF79563F.toInt()); setPadding(0,8,0,4); setOnClickListener { startActivity(Intent(this@MonitorService,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        box.addView(title); box.addView(summary); box.addView(refresh); box.addView(site); panel=box
+        box.addView(title); box.addView(summary); box.addView(refreshBtn); box.addView(site); panel=box
         val type=if(Build.VERSION.SDK_INT>=26)WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
         try { wm.addView(box,WindowManager.LayoutParams(300,-2,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT).apply{gravity=Gravity.TOP or Gravity.END;x=18;y=330}) } catch(_:Exception){panel=null}
         box.tag=summary
