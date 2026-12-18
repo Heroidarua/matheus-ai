@@ -184,9 +184,9 @@ def is_document_download_request(message: str) -> bool:
 def is_file_download_followup(message: str, history: Any) -> bool:
     """Recognize a short download-link follow-up when the conversation has file content."""
     if not isinstance(message, str) or not re.search(
-        r"\\b(?:me\\s+(?:d[aá]|manda|envia|passa|fornece)|manda|envia|passa|cad[eê])"
-        r".{0,50}\\b(?:link|arquivo|download|baixar)\\b|"
-        r"\\b(?:link\\s+(?:pra|para)\\s+baixar|quero\\s+baixar|baixar\\s+(?:o\\s+)?arquivo)\\b",
+        r"\b(?:me\s+(?:d[aá]|manda|envia|passa|fornece)|manda|envia|passa|cad[eê])"
+        r".{0,50}\b(?:link|arquivo|download|baixar)\b|"
+        r"\b(?:link\s+(?:pra|para)\s+baixar|quero\s+baixar|baixar\s+(?:o\s+)?arquivo)\b",
         message.casefold(),
     ):
         return False
@@ -197,7 +197,7 @@ def is_file_download_followup(message: str, history: Any) -> bool:
         role = item.get("role") if isinstance(item, dict) else getattr(item, "role", None)
         content = item.get("content") if isinstance(item, dict) else getattr(item, "content", None)
         if isinstance(content, list):
-            content = "\\n".join(
+            content = "\n".join(
                 str(part.get("text", "")) for part in content if isinstance(part, dict)
             )
         if not isinstance(content, str):
@@ -214,7 +214,7 @@ def is_file_download_followup(message: str, history: Any) -> bool:
     previous_answer = assistant_texts[-1]
     answer_has_file_context = (
         len(previous_answer) >= 250
-        and bool(re.search(r"\\b(?:arquivo|documento|relat[oó]rio|planilha|curr[ií]culo|dados)\\b", previous_answer, re.IGNORECASE))
+        and bool(re.search(r"\b(?:arquivo|documento|relat[oó]rio|planilha|curr[ií]culo|dados)\b", previous_answer, re.IGNORECASE))
     )
     return prior_user_requested_file or answer_has_file_context
 
