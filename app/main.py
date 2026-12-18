@@ -2746,7 +2746,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 
     # Pedidos de documento com download sempre precisam passar pelo backend
     # de arquivos; não podem cair no caminho de resposta textual do modelo.
-    document_download_requested = (\n        (is_document_download_request(last_user_message) or file_download_followup_requested)\n        and not github_project_requested\n    )
+    document_download_requested = (
+        (is_document_download_request(last_user_message) or file_download_followup_requested)
+        and not github_project_requested
+    )
     web_loop_active = file_creation_requested or document_download_requested or should_run_agent_loop(
         agent_mode_active=agent_mode_active,
         summary_requested=summary_requested,
