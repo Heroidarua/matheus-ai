@@ -184,7 +184,7 @@ def is_document_download_request(message: str) -> bool:
 def is_file_download_followup(message: str, history: Any) -> bool:
     """Recognize a short download-link follow-up when the conversation has file content."""
     if not isinstance(message, str) or not re.search(
-        r"\b(?:me\s+(?:d[aá]|manda|envia|passa|fornece)|manda|envia|passa|cad[eê])"
+        r"\b(?:me\s+(?:d[aá]|d[eê]r?|dar|manda|envia|passa|fornece)|manda|envia|passa|cad[eê])"
         r".{0,50}\b(?:link|arquivo|download|baixar)\b|"
         r"\b(?:link\s+(?:pra|para)\s+baixar|quero\s+baixar|baixar\s+(?:o\s+)?arquivo)\b",
         message.casefold(),
