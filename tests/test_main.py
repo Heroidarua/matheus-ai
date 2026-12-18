@@ -625,6 +625,12 @@ def test_browser_tool_parser_rejects_unknown_actions():
     assert main.parse_tool_call('{"tool":"browser","args":{"action":"delete_all"}}') is None
 
 
+@pytest.mark.parametrize("action", ["network_start", "network_status", "network_stop"])
+def test_browser_tool_parser_accepts_network_capture_actions(action):
+    payload = f'{{"tool":"browser","args":{{"action":"{action}"}}}}'
+    assert main.parse_tool_call(payload) == ("browser", {"action": action})
+
+
 def test_main_parser_accepts_isolated_terminal_tool():
     call = main.parse_tool_call(
         '{"tool":"terminal","args":{"command":"pwd && ls -la"}}'

@@ -2104,7 +2104,7 @@ def parse_tool_call(reply: str):
         return "terminal", {"command": command.strip()}
     if call.name == "browser" and args.get("action"):
         action = str(args["action"]).strip().lower()
-        permitted = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll"}
+        permitted = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
         if action not in permitted:
             return None
         clean: dict[str, Any] = {"action": action}
