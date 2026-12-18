@@ -855,3 +855,31 @@ def test_terminal_authorization_rejects_shell_command_mixed_with_prose():
         "ss -lntp | grep ':8000'\nRetorne a saída original e o código de saída.",
         terminal_required=True,
     )
+
+
+def test_download_link_followup_routes_previous_file_request_to_real_file_tool():
+    from app.agent_runtime import is_file_download_followup
+
+    history = [
+        {"role": "user", "content": "Crie um arquivo TXT com meus dados"},
+        {"role": "assistant", "content": "Nome: Antônio Ferraz\\nEndereço: Rua das Flores, 123\\n" + ("Dados complementares do cadastro. " * 12)},
+    ]
+    assert is_file_download_followup("Me der o link pra baixar", history)
+    assert is_file_download_followup("Me manda o link para download", history)
+
+
+def test_download_link_followup_requires_previous_file_content():
+    from app.agent_runtime import is_file_download_followup
+
+    assert not is_file_download_followup("Me der o link pra baixar", [])
+    assert not is_file_download_followup(
+        "Me der o link pra baixar",
+        [{"role": "assistant", "content": "Oi! Como posso ajudar?"}],
+    )
+
+
+def test_download_followup_does_not_trigger_for_unrelated_message():
+    from app.agent_runtime import is_file_download_followup
+
+    history = [{"role": "assistant", "content": "Arquivo gerado. " + ("Conteúdo útil. " * 30)}]
+    assert not is_file_download_followup("Obrigado", history)

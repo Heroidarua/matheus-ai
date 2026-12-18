@@ -47,7 +47,7 @@ from app.companion import (
     get_companion_state,
     update_companion_state,
 )
-from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
+from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request
 from app.response_artifacts import get_response_artifact, save_response_artifact
@@ -2437,8 +2437,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         print(f"Long-term memory unavailable ({type(exc).__name__})")
         long_term_items = []
     combined_memory = list(request.memory) + long_term_items
-    file_creation_requested = is_file_creation_request(last_user_message)
+    file_download_followup_requested = is_file_download_followup(last_user_message, request.messages)
+    file_creation_requested = is_file_creation_request(last_user_message) or file_download_followup_requested
     system_prompt = build_system_prompt("livre", last_user_message, combined_memory, request.response_length)  # Sempre sem censura
+    system_prompt += (
+        "\n\nDOWNLOADS REAIS: nunca invente links sandbox:/mnt/data nem diga que um arquivo foi criado sem confirmação do backend. "
+        "Só apresente um download depois que create_file retornar sucesso; o frontend exibirá o botão com a URL da própria ADA-M."
+    )
+    if file_download_followup_requested:
+        system_prompt += (
+            "\n\nO usuário pediu o link de download como continuação da conversa. Examine as mensagens anteriores "
+            "para identificar o conteúdo solicitado e crie um arquivo real usando create_file. Preserve o conteúdo relevante "
+            "já produzido, escolha uma extensão adequada e não inclua instruções de salvar manualmente. Se não houver conteúdo "
+            "suficiente no histórico para montar o arquivo, pergunte o que falta em vez de fabricar um arquivo vazio."
+        )
     terminal_session = http_request.session
     if request.mode == "agente" and request.dev_agent_project_id:
         system_prompt += "\n\n" + build_dev_agent_project_context(http_request, request.dev_agent_project_id)
@@ -2735,7 +2747,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     # Pedidos de documento com download sempre precisam passar pelo backend
     # de arquivos; não podem cair no caminho de resposta textual do modelo.
     document_download_requested = (
-        is_document_download_request(last_user_message) and not github_project_requested
+        (is_document_download_request(last_user_message) or file_download_followup_requested)
+        and not github_project_requested
     )
     web_loop_active = file_creation_requested or document_download_requested or should_run_agent_loop(
         agent_mode_active=agent_mode_active,
@@ -3137,7 +3150,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Crie um arquivo por chamada; depois de receber o resultado, continue se houver outros arquivos solicitados. "
             "A resposta final deve informar que os links de download aparecerão no chat."
         )
-        if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)):
+        if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)) or file_download_followup_requested:
             if loop_messages and loop_messages[0].get("role") == "system":
                 if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
                     loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
@@ -3392,7 +3405,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         terminal_calls = 0
         malformed_tool_retries = 0
         document_content_attempts = 0
-        document_download_requested = is_document_download_request(job_task)
+        document_download_requested = is_document_download_request(job_task) or file_download_followup_requested
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
