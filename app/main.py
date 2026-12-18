@@ -2441,12 +2441,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     file_creation_requested = is_file_creation_request(last_user_message) or file_download_followup_requested
     system_prompt = build_system_prompt("livre", last_user_message, combined_memory, request.response_length)  # Sempre sem censura
     system_prompt += (
-        "\\n\\nDOWNLOADS REAIS: nunca invente links sandbox:/mnt/data nem diga que um arquivo foi criado sem confirmação do backend. "
+        "\n\nDOWNLOADS REAIS: nunca invente links sandbox:/mnt/data nem diga que um arquivo foi criado sem confirmação do backend. "
         "Só apresente um download depois que create_file retornar sucesso; o frontend exibirá o botão com a URL da própria ADA-M."
     )
     if file_download_followup_requested:
         system_prompt += (
-            "\\n\\nO usuário pediu o link de download como continuação da conversa. Examine as mensagens anteriores "
+            "\n\nO usuário pediu o link de download como continuação da conversa. Examine as mensagens anteriores "
             "para identificar o conteúdo solicitado e crie um arquivo real usando create_file. Preserve o conteúdo relevante "
             "já produzido, escolha uma extensão adequada e não inclua instruções de salvar manualmente. Se não houver conteúdo "
             "suficiente no histórico para montar o arquivo, pergunte o que falta em vez de fabricar um arquivo vazio."
