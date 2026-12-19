@@ -53,6 +53,12 @@ def _ensure_stripe(cur) -> None:
         )
     """)
     cur.execute("CREATE INDEX IF NOT EXISTS ada_m_stripe_payments_status_idx ON ada_m_stripe_payments(status,created_at DESC)")
+    # Garante que uma mesma sessão paga nunca crie duas assinaturas, inclusive em webhooks concorrentes.
+    cur.execute("""
+        CREATE UNIQUE INDEX IF NOT EXISTS ada_m_stripe_subscription_payment_unique
+        ON ada_m_subscriptions(payment_reference)
+        WHERE payment_reference LIKE 'stripe:%'
+    """)
     # Só ativa a exigência de assinatura quando as duas credenciais de produção
     # estão presentes; assim, uma implantação incompleta não bloqueia os usuários.
     stripe_key = os.getenv("STRIPE_SECRET_KEY", "").strip()
@@ -208,6 +214,7 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
     session_id = str(obj.get("id") or "")
     metadata = obj.get("metadata") or {}
     metadata_account = str(metadata.get("account_id") or "")
+    metadata_plan = str(metadata.get("plan") or "")
     reference_account = str(obj.get("client_reference_id") or "")
     if not session_id.startswith("cs_live_"):
         raise HTTPException(status_code=400, detail="Sessão Stripe de produção inválida.")
@@ -215,6 +222,8 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
         raise HTTPException(status_code=400, detail="Sessão Stripe não corresponde a pagamento de produção.")
     if not ACCOUNT_ID_RE.fullmatch(metadata_account) or metadata_account != reference_account:
         raise HTTPException(status_code=400, detail="Referência da conta inválida no evento Stripe.")
+    if metadata_plan != "ADA-M Mensal 30 dias":
+        raise HTTPException(status_code=400, detail="Plano Stripe não corresponde à assinatura ADA-M.")
     amount = int(obj.get("amount_total") or 0)
     currency = str(obj.get("currency") or "").lower()
     if amount != MONTHLY_PRICE_CENTS or currency != "brl":
@@ -264,6 +273,11 @@ async def stripe_webhook(request: Request) -> dict[str, bool]:
                     ))
 
                 if event_type in {"checkout.session.completed", "checkout.session.async_payment_succeeded"}:
+                    # Serializa ativações de pagamentos diferentes da mesma conta; o índice único
+                    # abaixo também protege contra reentregas concorrentes da mesma sessão.
+                    cur.execute("SELECT id FROM ada_m_accounts WHERE id=%s FOR UPDATE", (account_id,))
+                    if not cur.fetchone():
+                        raise HTTPException(status_code=500, detail="Conta do pagamento não encontrada.")
                     # Uma assinatura por checkout. Eventos diferentes/repetidos da mesma sessão
                     # não podem conceder períodos adicionais.
                     if current_status not in {"activated", "approved"}:
