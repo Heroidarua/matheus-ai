@@ -359,6 +359,34 @@ def admin_update_account_status(account_id: str, request: Request, status: str) 
         conn.close()
 
 
+@router.post("/api/admin/access/accounts/{account_id}/reset-subscription")
+def admin_reset_subscription(account_id: str, request: Request) -> dict[str, Any]:
+    """Zera imediatamente o prazo de todas as assinaturas ativas da conta."""
+    _admin(request)
+    if not re.fullmatch(r"[a-f0-9]{32}", account_id or ""):
+        raise HTTPException(status_code=404, detail="Conta não encontrada.")
+    conn = _db()
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute("SELECT id FROM ada_m_accounts WHERE id=%s FOR UPDATE", (account_id,))
+                if not cur.fetchone():
+                    raise HTTPException(status_code=404, detail="Conta não encontrada.")
+                cur.execute("""
+                    UPDATE ada_m_subscriptions
+                    SET status='expired', expires_at=NOW(),
+                        admin_note=CASE WHEN admin_note='' THEN 'Assinatura encerrada manualmente pelo ADM.'
+                                        ELSE admin_note || ' | Encerrada manualmente pelo ADM.' END
+                    WHERE account_id=%s AND status='active' AND expires_at>NOW()
+                    RETURNING id
+                """, (account_id,))
+                affected = len(cur.fetchall())
+        return {"reset": True, "account_id": account_id, "subscriptions_reset": affected}
+    finally:
+        conn.close()
+
+
 @router.delete("/api/admin/access/accounts/{account_id}")
 def admin_delete_account(account_id: str, request: Request) -> dict[str, Any]:
     """Remove uma conta e seus dados vinculados; comprovantes privados são apagados após o commit."""
