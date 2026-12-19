@@ -1747,10 +1747,10 @@ const history = [];
 
     function renderInline(parent, text) {
       // Converte comandos LaTeX de setas que escapam sem renderização para Unicode.
-      // Ex.: $\\rightarrow$, \\rightarrow, $\\to$ e \\Rightarrow.
-      text = String(text || '').replace(/\\$\\s*\\\\(?:rightarrow|to|Rightarrow)\\s*\\$/g, match => match.includes('Rightarrow') ? '⇒' : '→')
-        .replace(/\\\\(?:rightarrow|to)\\b/g, '→')
-        .replace(/\\\\Rightarrow\\b/g, '⇒');
+      // Ex.: $\rightarrow$, \rightarrow, $\to$ e \Rightarrow.
+      text = String(text || '').replace(/\$\s*\\(?:rightarrow|to|Rightarrow)\s*\$/g, match => match.includes('Rightarrow') ? '⇒' : '→')
+        .replace(/\\(?:rightarrow|to)\b/g, '→')
+        .replace(/\\Rightarrow\b/g, '⇒');
       const pattern = new RegExp('\\*\\*(.+?)\\*\\*|\\*([^*]+)\\*|\\x60([^\\x60]+)\\x60|\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)', 'g');
       let cursor = 0, match;
       while ((match = pattern.exec(text)) !== null) {
