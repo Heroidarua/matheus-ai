@@ -1777,7 +1777,7 @@ const history = [];
         else if (match[3] !== undefined) { node = document.createElement('code'); node.textContent = match[3]; }
         else {
           node = document.createElement('a'); node.textContent = match[4]; node.href = match[5];
-          if (/^https?:\\/\\//i.test(match[5])) { node.target = '_blank'; node.rel = 'noopener noreferrer'; }
+          if (/^https?:\/\//i.test(match[5])) { node.target = '_blank'; node.rel = 'noopener noreferrer'; }
         }
         parent.appendChild(node);
         cursor = pattern.lastIndex;
