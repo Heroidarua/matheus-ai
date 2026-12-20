@@ -2541,7 +2541,7 @@ const history = [];
           let payload;
           try { payload = JSON.parse(dataText); } catch { return; }
           if (eventName === 'error') throw new Error(payload.detail || 'A geração falhou.');
-          if (eventName === 'terminal') {
+          if (eventName === 'terminal' || eventName === 'progress') {
             if (!pending.__adaTerminalPreview) {
               const panel = document.createElement('section');
               panel.className = 'ada-terminal-preview'; panel.dataset.state = 'running';
@@ -2560,7 +2560,29 @@ const history = [];
               pending.__adaTerminalPreview = {panel,state,command,output,footer,plan,steps:[]};
             }
             const view = pending.__adaTerminalPreview;
-            if (payload.phase === 'start') {
+            if (payload.phase === 'agent_step_start') {
+              const step = document.createElement('li');
+              step.className = 'ada-agent-plan-step'; step.dataset.state = 'running';
+              const stepLabel = document.createElement('span'); stepLabel.className = 'ada-agent-plan-label';
+              stepLabel.textContent = String(payload.label || 'Executando ferramenta').slice(0,180);
+              const stepState = document.createElement('span'); stepState.className = 'ada-agent-plan-status';
+              stepState.textContent = 'Em andamento';
+              step.append(stepLabel,stepState); view.plan.appendChild(step); view.steps.push(step);
+              while (view.steps.length > 12) { view.steps.shift().remove(); }
+              view.currentAgentStep = step;
+              view.panel.dataset.state = 'running';
+              view.state.textContent = payload.status || 'Executando etapa…';
+            } else if (payload.phase === 'agent_step_result') {
+              const success = payload.ok === true;
+              view.panel.dataset.state = success ? 'done' : 'error';
+              view.state.textContent = success ? 'Etapa concluída' : 'Etapa com erro';
+              if (view.currentAgentStep) {
+                view.currentAgentStep.dataset.state = success ? 'done' : 'error';
+                const statusNode = view.currentAgentStep.querySelector('.ada-agent-plan-status');
+                if (statusNode) statusNode.textContent = payload.status || (success ? 'Concluído' : 'Falhou');
+                view.currentAgentStep = null;
+              }
+            } else if (payload.phase === 'start') {
               view.panel.dataset.state='running'; view.state.textContent=payload.status || 'Executando…';
               view.command.textContent='$ '+String(payload.command || 'comando não informado');
               view.output.textContent='Aguardando a saída confirmada do executor…'; view.footer.hidden=true;
