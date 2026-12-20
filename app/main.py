@@ -3090,7 +3090,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         terminal_calls_total = int(saved_state.get("terminal_calls_total", 0))
         step_count = int(saved_state.get("step_count", 0))
         events = list(saved_state.get("events") or [])
-        generated_files = list(saved_state.get("generated_files") or [])
+        generated_files = list(saved_state.get("generated_files") or []) if resume_agent_job else []
         pending_tool = saved_state.get("pending_tool")
         required_browser_steps = required_browser_actions(job_task)
         completed_browser_steps = {
@@ -3169,7 +3169,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Para PDF e DOCX, envie texto com títulos Markdown (#, ##, ###). "
             "Para XLSX, content deve ser JSON no formato {\"sheets\":[{\"name\":\"Dados\",\"rows\":[[\"Coluna\"],[\"Valor\"]]}]}. "
             "Para PPTX, content deve ser JSON no formato {\"slides\":[{\"title\":\"Título\",\"bullets\":[\"Ponto 1\"]}]}. "
-            "Crie um arquivo por chamada; depois de receber o resultado, continue se houver outros arquivos solicitados. "
+            "Crie somente os arquivos distintos que o usuário pediu explicitamente. Se pediu um único arquivo, faça uma única chamada create_file e encerre a tarefa imediatamente após receber ok=true. Não crie arquivos de exemplo ou arquivos extras. "
             "A resposta final deve informar que os links de download aparecerão no chat."
         )
         if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)) or file_download_followup_requested:
@@ -3674,7 +3674,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
                                 "respondendo APENAS com JSON válido em uma linha, exatamente neste formato: "
-                                '{"tool":"create_file","args":{"name":"teste.pdf","content":"# Título\nConteúdo do documento"}}. '
+                                '{"tool":"create_file","args":{"name":"nome_solicitado.ext","content":"conteúdo completo do arquivo"}}. '
                                 "O objeto args deve conter obrigatoriamente name (nome com extensão) e content "
                                 "(todo o conteúdo textual). Não use filename, text, markdown ao redor, comentários "
                                 "ou texto antes/depois do JSON. Para PDF, use texto simples com títulos Markdown. "
@@ -3889,6 +3889,32 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     "elements": (result.get("elements") or [])[:12] if isinstance(result.get("elements"), list) else [],
                 } if name == "browser" and isinstance(result, dict) else None),
             })
+            # Um arquivo solicitado foi salvo e confirmado: não deixe o modelo
+            # continuar chamando create_file nem gerar anexos de exemplo.
+            if (
+                name == "create_file"
+                and isinstance(result, dict)
+                and result.get("ok")
+                and (is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)))
+            ):
+                file_info = result.get("file") or {}
+                confirmed_name = str(file_info.get("file_name") or args.get("name") or "arquivo")
+                final_text = (
+                    f"✅ Arquivo **{confirmed_name}** criado e salvo com sucesso. "
+                    "O link para baixar está disponível logo abaixo desta resposta."
+                )
+                loop_messages.append({"role": "assistant", "content": final_text})
+                pending_tool = None
+                data["generated_files"] = generated_files
+                publish_terminal_preview({
+                    "event": "progress",
+                    "phase": "agent_step_result",
+                    "tool": "create_file",
+                    "ok": True,
+                    "status": "Arquivo salvo; tarefa concluída.",
+                })
+                await persist_job("completed")
+                return final_text, data
             pending_tool = None
             await persist_job("running")
 
@@ -4736,7 +4762,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         terminal_calls_total = int(saved_state.get("terminal_calls_total", 0))
         step_count = int(saved_state.get("step_count", 0))
         events = list(saved_state.get("events") or [])
-        generated_files = list(saved_state.get("generated_files") or [])
+        generated_files = list(saved_state.get("generated_files") or []) if resume_agent_job else []
         pending_tool = saved_state.get("pending_tool")
         required_browser_steps = required_browser_actions(job_task)
         completed_browser_steps = {
@@ -4815,7 +4841,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             "Para PDF e DOCX, envie texto com títulos Markdown (#, ##, ###). "
             "Para XLSX, content deve ser JSON no formato {\"sheets\":[{\"name\":\"Dados\",\"rows\":[[\"Coluna\"],[\"Valor\"]]}]}. "
             "Para PPTX, content deve ser JSON no formato {\"slides\":[{\"title\":\"Título\",\"bullets\":[\"Ponto 1\"]}]}. "
-            "Crie um arquivo por chamada; depois de receber o resultado, continue se houver outros arquivos solicitados. "
+            "Crie somente os arquivos distintos que o usuário pediu explicitamente. Se pediu um único arquivo, faça uma única chamada create_file e encerre a tarefa imediatamente após receber ok=true. Não crie arquivos de exemplo ou arquivos extras. "
             "A resposta final deve informar que os links de download aparecerão no chat."
         )
         if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)):
@@ -5306,7 +5332,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
                                 "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
                                 "respondendo APENAS com JSON válido em uma linha, exatamente neste formato: "
-                                '{"tool":"create_file","args":{"name":"teste.pdf","content":"# Título\nConteúdo do documento"}}. '
+                                '{"tool":"create_file","args":{"name":"nome_solicitado.ext","content":"conteúdo completo do arquivo"}}. '
                                 "O objeto args deve conter obrigatoriamente name (nome com extensão) e content "
                                 "(todo o conteúdo textual). Não use filename, text, markdown ao redor, comentários "
                                 "ou texto antes/depois do JSON. Para PDF, use texto simples com títulos Markdown. "
@@ -5507,6 +5533,32 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     "elements": (result.get("elements") or [])[:12] if isinstance(result.get("elements"), list) else [],
                 } if name == "browser" and isinstance(result, dict) else None),
             })
+            # Um arquivo solicitado foi salvo e confirmado: não deixe o modelo
+            # continuar chamando create_file nem gerar anexos de exemplo.
+            if (
+                name == "create_file"
+                and isinstance(result, dict)
+                and result.get("ok")
+                and (is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)))
+            ):
+                file_info = result.get("file") or {}
+                confirmed_name = str(file_info.get("file_name") or args.get("name") or "arquivo")
+                final_text = (
+                    f"✅ Arquivo **{confirmed_name}** criado e salvo com sucesso. "
+                    "O link para baixar está disponível logo abaixo desta resposta."
+                )
+                loop_messages.append({"role": "assistant", "content": final_text})
+                pending_tool = None
+                data["generated_files"] = generated_files
+                publish_terminal_preview({
+                    "event": "progress",
+                    "phase": "agent_step_result",
+                    "tool": "create_file",
+                    "ok": True,
+                    "status": "Arquivo salvo; tarefa concluída.",
+                })
+                await persist_job("completed")
+                return final_text, data
             pending_tool = None
             await persist_job("running")
 
