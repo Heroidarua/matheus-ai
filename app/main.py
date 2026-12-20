@@ -5062,6 +5062,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         terminal_calls = 0
         malformed_tool_retries = 0
         document_content_attempts = 0
+        file_content_fallback_attempts = 0
         document_download_requested = is_document_download_request(job_task)
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
