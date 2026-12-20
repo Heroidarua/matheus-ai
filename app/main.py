@@ -3216,6 +3216,11 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     {"model": active_model_name, "generated_files": generated_files},
                 )
             except Exception as file_error:
+                publish_terminal_preview({
+                    "event": "progress", "phase": "agent_step_result",
+                    "tool": "create_file", "ok": False,
+                    "status": "Falhou — não foi possível salvar o arquivo.",
+                })
                 print(f"[create_file] explicit request failed ({type(file_error).__name__}): {str(file_error)[:240]}")
                 return (
                     "❌ Identifiquei o nome e o conteúdo do arquivo, mas o armazenamento não conseguiu gerá-lo. "
