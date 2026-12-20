@@ -2561,8 +2561,7 @@ const history = [];
           }
           if (eventName === 'image') {
             if (typeof payload.image_data !== 'string' || !/^image\/(png|jpeg|webp)$/.test(payload.mime_type || '')) return;
-            const bubble = document.createElement('div');
-            bubble.className = 'bubble assistant';
+            const bubble = addBubble('Imagem criada pela ADA-M', 'assistant');
             const image = document.createElement('img');
             image.className = 'generated-image';
             image.alt = String(payload.prompt || 'Imagem gerada pela ADA-M').slice(0, 1800);
