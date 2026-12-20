@@ -14,6 +14,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import java.util.UUID
 
 object AdaApi {
     private const val BASE_URL = "https://o00o.com.br"
@@ -57,6 +58,36 @@ object AdaApi {
         val array = JSONArray()
         values.forEach { array.put(it.toString()) }
         SessionVault.put(context, COOKIE_VAULT_KEY, array.toString())
+    }
+
+    fun conversationId(): String {
+        val context = appContext ?: return UUID.randomUUID().toString().replace("-", "")
+        val existing = SessionVault.get(context, "conversation_id")
+        if (!existing.isNullOrBlank()) return existing
+        val created = UUID.randomUUID().toString().replace("-", "")
+        SessionVault.put(context, "conversation_id", created)
+        return created
+    }
+
+    fun loadHistory(): List<Pair<String, String>> {
+        val context = appContext ?: return emptyList()
+        val raw = SessionVault.get(context, "chat_history") ?: return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { i ->
+                val item = array.getJSONObject(i)
+                item.getString("role") to item.getString("content")
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun saveHistory(history: List<Pair<String, String>>) {
+        val context = appContext ?: return
+        val array = JSONArray()
+        history.takeLast(100).forEach { (role, content) ->
+            array.put(JSONObject().put("role", role).put("content", content))
+        }
+        SessionVault.put(context, "chat_history", array.toString())
     }
 
     suspend fun authenticate(email: String, password: String, register: Boolean) = withContext(Dispatchers.IO) {
