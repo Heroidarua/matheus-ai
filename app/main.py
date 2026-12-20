@@ -40,7 +40,7 @@ from app.news_metadata import extract_article_metadata
 from app.google_search import google_grounded_search
 from app.google_workspace import router as google_workspace_router
 from app.file_library import router as file_library_router, search_library
-from app.image_generation import router as image_generation_router, generate_image_for_agent, ImageGenerationRequest
+from app.image_generation import router as image_generation_router, generate_image_for_agent
 from app.companion import (
     build_companion_prompt,
     companion_storage_status,
