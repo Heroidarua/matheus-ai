@@ -1741,7 +1741,7 @@ WEB_FETCH_RETRIES = 1           # uma nova tentativa somente em falhas transitó
 WEB_SEARCH_TIMEOUT = 30.0       # segundos por busca
 WEB_MAX_TURNS = 10              # voltas máximas para pesquisa comum
 WEB_MAX_FETCHES = 5             # URLs lidas por pergunta
-TOOL_CALL_MAX_TOKENS = 8192      # orçamento ampliado para chamadas estruturadas e argumentos longos
+TOOL_CALL_MAX_TOKENS = 4096      # orçamento ampliado para chamadas estruturadas e argumentos longos
 TOOL_CALL_RECOVERY_MAX_ATTEMPTS = 20  # recuperações limitadas para evitar encerrar após apenas cinco respostas inválidas
 WEB_FIELD_LIMIT = 8000          # corte por campo
 
