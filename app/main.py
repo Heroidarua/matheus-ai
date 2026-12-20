@@ -1741,7 +1741,8 @@ WEB_FETCH_RETRIES = 1           # uma nova tentativa somente em falhas transitó
 WEB_SEARCH_TIMEOUT = 30.0       # segundos por busca
 WEB_MAX_TURNS = 10              # voltas máximas para pesquisa comum
 WEB_MAX_FETCHES = 5             # URLs lidas por pergunta
-TOOL_CALL_MAX_TOKENS = 4096      # orçamento por chamada estruturada; 512 truncava comandos
+TOOL_CALL_MAX_TOKENS = 8192      # orçamento ampliado para chamadas estruturadas e argumentos longos
+TOOL_CALL_RECOVERY_MAX_ATTEMPTS = 20  # recuperações limitadas para evitar encerrar após apenas cinco respostas inválidas
 WEB_FIELD_LIMIT = 8000          # corte por campo
 
 WEB_TOOLS_SPEC = """
@@ -3488,7 +3489,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 ]
                 if browser_steps_pending:
                     next_action = browser_steps_pending[0]
-                    if browser_recovery_attempts < 5:
+                    if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         browser_recovery_attempts += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
@@ -3656,7 +3657,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             )
                 must_recover_tool_call = attempted_tool_call or (terminal_required and terminal_calls_this_run == 0)
                 if must_recover_tool_call:
-                    if malformed_tool_retries < 5:
+                    if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         malformed_tool_retries += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
@@ -3692,7 +3693,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
                         await persist_job("paused")
                     return (
-                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após 5 tentativas de recuperação. "
+                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após ${TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
                         "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
                         "envie 'continuar' para tentar retomar."
                     ), data
@@ -5141,7 +5142,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 ]
                 if browser_steps_pending:
                     next_action = browser_steps_pending[0]
-                    if browser_recovery_attempts < 5:
+                    if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         browser_recovery_attempts += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
@@ -5309,7 +5310,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             )
                 must_recover_tool_call = attempted_tool_call or (terminal_required and terminal_calls_this_run == 0)
                 if must_recover_tool_call:
-                    if malformed_tool_retries < 5:
+                    if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         malformed_tool_retries += 1
                         if content_out:
                             loop_messages.append({"role": "assistant", "content": content_out[:6000]})
@@ -5345,7 +5346,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
                         await persist_job("paused")
                     return (
-                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após 5 tentativas de recuperação. "
+                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após ${TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
                         "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
                         "envie 'continuar' para tentar retomar."
                     ), data
