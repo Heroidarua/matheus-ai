@@ -2538,22 +2538,31 @@ const history = [];
               panel.className = 'ada-terminal-preview'; panel.dataset.state = 'running';
               const head = document.createElement('div'); head.className = 'ada-terminal-preview-head';
               const dot = document.createElement('span'); dot.className = 'ada-terminal-preview-dot';
-              const label = document.createElement('span'); label.className = 'ada-terminal-preview-label'; label.textContent = 'TERMINAL ADA-M';
+              const label = document.createElement('span'); label.className = 'ada-terminal-preview-label'; label.textContent = 'EXECUÇÃO ADA-M';
               const state = document.createElement('span'); state.className = 'ada-terminal-preview-state'; state.textContent = 'Preparando…';
               head.append(dot,label,state);
+              const plan = document.createElement('ol'); plan.className = 'ada-agent-plan'; plan.setAttribute('aria-label','Etapas confirmadas da execução');
               const body = document.createElement('div'); body.className = 'ada-terminal-preview-body';
               const command = document.createElement('div'); command.className = 'ada-terminal-preview-command';
               const output = document.createElement('div'); output.className = 'ada-terminal-preview-output';
               body.append(command,output);
               const footer = document.createElement('div'); footer.className = 'ada-terminal-preview-exit'; footer.hidden = true;
-              panel.append(head,body,footer); pending.appendChild(panel);
-              pending.__adaTerminalPreview = {panel,state,command,output,footer};
+              panel.append(head,plan,body,footer); pending.appendChild(panel);
+              pending.__adaTerminalPreview = {panel,state,command,output,footer,plan,steps:[]};
             }
             const view = pending.__adaTerminalPreview;
             if (payload.phase === 'start') {
               view.panel.dataset.state='running'; view.state.textContent=payload.status || 'Executando…';
               view.command.textContent='$ '+String(payload.command || 'comando não informado');
               view.output.textContent='Aguardando a saída confirmada do executor…'; view.footer.hidden=true;
+              const step = document.createElement('li');
+              step.className = 'ada-agent-plan-step'; step.dataset.state = 'running';
+              const stepLabel = document.createElement('span'); stepLabel.className = 'ada-agent-plan-label';
+              stepLabel.textContent = 'Executando: ' + String(payload.command || 'comando não informado').slice(0,180);
+              const stepState = document.createElement('span'); stepState.className = 'ada-agent-plan-status'; stepState.textContent = 'Em andamento';
+              step.append(stepLabel,stepState); view.plan.appendChild(step); view.steps.push(step);
+              while (view.steps.length > 12) { view.steps.shift().remove(); }
+              view.currentStep = step;
             } else if (payload.phase === 'output') {
               const prefix = payload.stream === 'stderr' ? '[stderr] ' : '';
               const nextText = prefix + String(payload.text || '');
@@ -2567,9 +2576,15 @@ const history = [];
               if(payload.stderr) chunks.push('[stderr]\n'+String(payload.stderr));
               if(payload.error) chunks.push('[erro]\n'+String(payload.error));
               view.output.textContent=chunks.join('\n') || '(comando executado sem saída)';
-              const success=payload.ok===true || payload.status==='started';
-              view.panel.dataset.state=success?'done':'error';
-              view.state.textContent=payload.status==='started'?'Iniciado — conclusão pendente':(success?'Concluído':'Falhou');
+              const success=payload.ok===true;
+              const pendingConfirmation=payload.status==='started';
+              view.panel.dataset.state=success?'done':(pendingConfirmation?'running':'error');
+              view.state.textContent=pendingConfirmation?'Iniciado — conclusão pendente':(success?'Concluído':'Falhou');
+              if (view.currentStep) {
+                view.currentStep.dataset.state=success?'done':(pendingConfirmation?'running':'error');
+                const statusNode=view.currentStep.querySelector('.ada-agent-plan-status');
+                if(statusNode) statusNode.textContent=success?'Concluído — executor confirmou':(pendingConfirmation?'Aguardando confirmação':'Falhou — executor não confirmou');
+              }
               if(payload.exit_code!==null && payload.exit_code!==undefined){view.footer.hidden=false;view.footer.textContent='Código de saída: '+payload.exit_code;}
               else if(payload.status==='started'){view.footer.hidden=false;view.footer.textContent='O executor confirmou o início; a conclusão ainda não foi verificada.';}
             }
