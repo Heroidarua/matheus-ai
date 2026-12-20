@@ -2578,8 +2578,7 @@ const history = [];
             download.textContent = '↓ Salvar imagem';
             actions.appendChild(download);
             bubble.appendChild(actions);
-            pending.appendChild(bubble);
-            pending.scrollIntoView({behavior:'smooth',block:'end'});
+            bubble.scrollIntoView({behavior:'smooth',block:'end'});
             return;
           }
           if (eventName === 'files') {
