@@ -642,6 +642,10 @@ def test_tool_call_output_budget_is_higher_than_previous_512_token_limit():
     assert main.TOOL_CALL_MAX_TOKENS == 4096
 
 
+def test_tool_call_recovery_limit_is_twenty_attempts():
+    assert main.TOOL_CALL_RECOVERY_MAX_ATTEMPTS == 20
+
+
 @pytest.mark.asyncio
 async def test_browser_open_retries_transient_502(monkeypatch):
     calls = []
