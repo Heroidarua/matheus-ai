@@ -40,7 +40,7 @@ from app.news_metadata import extract_article_metadata
 from app.google_search import google_grounded_search
 from app.google_workspace import router as google_workspace_router
 from app.file_library import router as file_library_router, search_library
-from app.image_generation import router as image_generation_router
+from app.image_generation import router as image_generation_router, generate_image_for_agent, ImageGenerationRequest
 from app.companion import (
     build_companion_prompt,
     companion_storage_status,
@@ -2073,7 +2073,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
 
 def parse_tool_call(reply: str):
     """Extrai e valida uma chamada JSON de ferramenta permitida."""
-    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file", "spiderfoot_scan"})
+    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file", "spiderfoot_scan", "generate_image"})
     if call is None:
         return None
     args = call.arguments
@@ -2093,6 +2093,14 @@ def parse_tool_call(reply: str):
         return "spiderfoot_scan", {"target": target}
     if call.name == "calculate" and args.get("expression"):
         return "calculate", {"expression": str(args["expression"])[:300]}
+    if call.name == "generate_image":
+        prompt = args.get("prompt")
+        style = str(args.get("style", "realista")).strip().lower()
+        if not isinstance(prompt, str) or len(prompt.strip()) < 3 or len(prompt) > 1800:
+            return None
+        if style not in {"realista", "anime", "3d", "ilustracao", "minimalista"}:
+            return None
+        return "generate_image", {"prompt": prompt.strip(), "style": style}
     if call.name == "create_file":
         name = args.get("name")
         content = args.get("content")
@@ -2775,6 +2783,16 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     def publish_generated_file(file_metadata: dict[str, Any]) -> None:
         # Envia o arquivo assim que ele é salvo; o botão não depende do retorno final do modelo.
         terminal_preview_queue.put_nowait({"event": "files", "files": [file_metadata]})
+
+    def publish_generated_image(image_data: str, mime_type: str, prompt: str, model: str) -> None:
+        # A imagem é enviada diretamente ao chat; o base64 não entra no contexto do LLM nem no checkpoint.
+        terminal_preview_queue.put_nowait({
+            "event": "image",
+            "image_data": image_data,
+            "mime_type": mime_type,
+            "prompt": prompt[:1800],
+            "model": model,
+        })
 
     def redact_terminal_preview(value: Any) -> str:
         text_value = str(value or "")
@@ -3586,7 +3604,33 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 terminal_calls_total += 1
                 terminal_calls_this_run += 1
             await persist_job("running")
-            if name == "web_search":
+            if name == "generate_image":
+                loop_status["status"] = "Gerando imagem…"
+                try:
+                    image_result = await generate_image_for_agent(
+                        args["prompt"], args["style"], rate_limit_key=str(session_id)
+                    )
+                    publish_generated_image(
+                        image_result.image_data, image_result.mime_type,
+                        args["prompt"], image_result.model,
+                    )
+                    result = {
+                        "ok": True,
+                        "mime_type": image_result.mime_type,
+                        "model": image_result.model,
+                        "delivered_to_chat": True,
+                    }
+                    events.append({
+                        "step": step_count, "tool": "generate_image", "ok": True,
+                        "model": image_result.model, "mime_type": image_result.mime_type,
+                    })
+                except HTTPException as image_error:
+                    result = {"ok": False, "error": str(image_error.detail)[:400]}
+                    events.append({
+                        "step": step_count, "tool": "generate_image", "ok": False,
+                        "error": str(image_error.status_code),
+                    })
+            elif name == "web_search":
                 loop_status["status"] = "Pesquisando…"
                 result = await tool_web_search(args["query"], args["limit"])
                 for item in result.get("results", []):
