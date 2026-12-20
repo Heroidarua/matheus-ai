@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -46,7 +47,7 @@ object AdaApi {
         val raw = SessionVault.get(context, COOKIE_VAULT_KEY) ?: return
         runCatching {
             val array = JSONArray(raw)
-            val url = HttpUrl.get(BASE_URL)
+            val url = BASE_URL.toHttpUrl()
             val restored = (0 until array.length()).mapNotNull { Cookie.parse(url, array.getString(it)) }
             synchronized(sessionCookies) { sessionCookies[url.host] = restored }
         }
