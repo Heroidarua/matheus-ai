@@ -15,6 +15,7 @@ from app.agent_runtime import (
     required_browser_actions,
     browser_task_plan,
     parse_tool_call,
+    normalize_model_message_for_tools,
     run_tool_loop,
     should_run_agent_loop,
 )
@@ -911,3 +912,53 @@ def test_agent_prompt_enforces_central_plan_execute_verify_recover_cycle():
     assert "Não repita efeitos externos incertos" in AGENT_TOOLS_SPEC
     assert "pendências e links/artefatos reais" in AGENT_TOOLS_SPEC
 
+
+
+@pytest.mark.parametrize("message", [
+    {
+        "content": "Vou abrir o site agora.",
+        "tool_calls": [{
+            "id": "call_1",
+            "type": "function",
+            "function": {
+                "name": "browser",
+                "arguments": '{"action":"open","url":"https://example.com"}',
+            },
+        }],
+    },
+    {
+        "content": [{"type": "text", "text": "Executando cálculo."}],
+        "tool_calls": [{
+            "id": "call_2",
+            "type": "function",
+            "function": {
+                "name": "calculate",
+                "arguments": '{"expression":"2+2"}',
+            },
+        }],
+    },
+])
+def test_normalize_model_message_preserves_native_tool_calls_with_content(message):
+    normalized = normalize_model_message_for_tools(message)
+    call = parse_tool_call(normalized, {"browser", "calculate"})
+    assert call is not None
+    assert call.name in {"browser", "calculate"}
+
+
+def test_normalize_model_message_supports_legacy_function_call_with_content():
+    message = {
+        "content": "Vou calcular.",
+        "function_call": {
+            "name": "calculate",
+            "arguments": '{"expression":"2+2"}',
+        },
+    }
+    normalized = normalize_model_message_for_tools(message)
+    call = parse_tool_call(normalized, {"calculate"})
+    assert call is not None
+    assert call.name == "calculate"
+    assert call.arguments == {"expression": "2+2"}
+
+
+def test_normalize_model_message_keeps_plain_text_when_no_tool_call_exists():
+    assert normalize_model_message_for_tools({"content": "Resposta normal."}) == "Resposta normal."
