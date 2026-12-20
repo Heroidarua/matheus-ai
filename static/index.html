@@ -551,6 +551,15 @@ body.sidebar-open .chat-sidebar{transform:translateX(0)}
 .ada-terminal-preview-label{font:600 11px/1.2 system-ui,sans-serif;letter-spacing:.04em}
 .ada-terminal-preview-state{margin-left:auto;color:#9aa4b2;font:11px system-ui,sans-serif}
 .ada-terminal-preview-body{padding:12px;max-height:320px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.ada-agent-plan{list-style:none;margin:0;padding:9px 12px;display:grid;gap:7px;border-bottom:1px solid #30343b;background:#0e1116}
+.ada-agent-plan-step{display:flex;align-items:flex-start;gap:10px;min-width:0;color:#cbd5e1;font:12px/1.45 system-ui,sans-serif}
+.ada-agent-plan-step:before{content:"";width:7px;height:7px;margin:5px 1px 0 0;border-radius:50%;background:#e0a83e;flex:none}
+.ada-agent-plan-step[data-state="done"]:before{background:#35c982}
+.ada-agent-plan-step[data-state="error"]:before{background:#ef6464}
+.ada-agent-plan-label{min-width:0;flex:1;overflow-wrap:anywhere}
+.ada-agent-plan-status{color:#9aa4b2;font-size:11px;text-align:right;flex:none}
+.ada-agent-plan-step[data-state="done"] .ada-agent-plan-status{color:#75d6a6}
+.ada-agent-plan-step[data-state="error"] .ada-agent-plan-status{color:#ff8585}
 .ada-terminal-preview-command{color:#8fd6a8;margin-bottom:8px}
 .ada-terminal-preview-output{color:#d8dee9}
 .ada-terminal-preview-exit{border-top:1px solid #30343b;padding:7px 12px;color:#9aa4b2;font:11px system-ui,sans-serif}
