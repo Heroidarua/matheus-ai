@@ -45,14 +45,18 @@ class ImageGenerationResponse(BaseModel):
  mime_type: str = "image/png"
  model: str
 
-def check_rate_limit(request: Request) -> None:
- ip = request.client.host if request.client else "unknown"
+def check_rate_limit_key(key: str) -> None:
+ subject = str(key or "unknown")[:160]
  now = time.monotonic()
- recent = RATE_LIMIT[ip]
+ recent = RATE_LIMIT[subject]
  while recent and now - recent[0] > RATE_WINDOW_SECONDS: recent.popleft()
  if len(recent) >= RATE_LIMIT_REQUESTS:
   raise HTTPException(status_code=429, detail="Limite temporário: aguarde um minuto antes de gerar ou editar outra imagem.")
  recent.append(now)
+
+def check_rate_limit(request: Request) -> None:
+ ip = request.client.host if request.client else "unknown"
+ check_rate_limit_key("ip:" + ip)
 
 def cloudflare_url(model: str) -> str:
  return f"https://api.cloudflare.com/client/v4/accounts/{CLOUDFLARE_ACCOUNT_ID}/ai/run/{model}"
@@ -92,6 +96,24 @@ def cloudflare_error(response: httpx.Response) -> None:
 @router.get("/api/image-generation/status")
 async def image_generation_status() -> dict[str, object]:
  return {"configured": bool(CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN), "provider": "Cloudflare Workers AI", "model": IMAGE_MODEL, "image_edit_model": IMAGE_EDIT_MODEL, "image_edit_supported": bool(CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_API_TOKEN)}
+
+async def generate_image_for_agent(prompt: str, style: str = "realista", rate_limit_key: str = "agent") -> ImageGenerationResponse:
+ """Gera imagem para o agente com limite independente por sessão autenticada."""
+ payload = ImageGenerationRequest(prompt=prompt, style=style, mode="normal")
+ if not CLOUDFLARE_ACCOUNT_ID or not CLOUDFLARE_API_TOKEN:
+  raise HTTPException(status_code=503, detail="Criação de imagens ainda não configurada. Confira as credenciais Workers AI no ambiente.")
+ check_rate_limit_key("agent:" + str(rate_limit_key))
+ prepared_prompt = f"{payload.prompt.strip()}. {STYLE_SUFFIXES[payload.style]}"[:2048]
+ try:
+  async with httpx.AsyncClient(timeout=httpx.Timeout(150.0, connect=10.0)) as client:
+   response = await client.post(cloudflare_url(IMAGE_MODEL), headers={"Authorization": f"Bearer {CLOUDFLARE_API_TOKEN}", "Content-Type": "application/json"}, json={"prompt": prepared_prompt, "steps": 4})
+  cloudflare_error(response)
+  return decode_image_result(response, IMAGE_MODEL)
+ except HTTPException: raise
+ except httpx.TimeoutException: raise HTTPException(status_code=504, detail="A geração demorou demais. Tente novamente com uma descrição mais simples.")
+ except httpx.HTTPError as exc:
+  print(f"Agent image generation network error ({type(exc).__name__})")
+  raise HTTPException(status_code=502, detail="Não foi possível conectar ao serviço de criação de imagens.")
 
 @router.post("/api/generate-image", response_model=ImageGenerationResponse)
 async def generate_image(payload: ImageGenerationRequest, request: Request) -> ImageGenerationResponse:
