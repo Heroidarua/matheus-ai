@@ -899,3 +899,15 @@ def test_download_followup_does_not_trigger_for_unrelated_message():
 
     history = [{"role": "assistant", "content": "Arquivo gerado. " + ("Conteúdo útil. " * 30)}]
     assert not is_file_download_followup("Obrigado", history)
+
+
+def test_agent_prompt_enforces_central_plan_execute_verify_recover_cycle():
+    from app.agent_runtime import AGENT_TOOLS_SPEC
+
+    assert "ORQUESTRADOR CENTRAL" in AGENT_TOOLS_SPEC
+    assert "etapas ordenadas" in AGENT_TOOLS_SPEC
+    assert "critério observável de conclusão" in AGENT_TOOLS_SPEC
+    assert "compare o resultado real" in AGENT_TOOLS_SPEC
+    assert "Não repita efeitos externos incertos" in AGENT_TOOLS_SPEC
+    assert "pendências e links/artefatos reais" in AGENT_TOOLS_SPEC
+
