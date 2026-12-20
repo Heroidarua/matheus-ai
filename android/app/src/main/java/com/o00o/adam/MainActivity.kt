@@ -59,11 +59,6 @@ private fun AdaApp() {
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     var conversationId by remember { mutableStateOf("") }
-    LaunchedEffect(Unit) {
-        AdaApi.initialize(context)
-        conversationId = AdaApi.conversationId()
-        lines = AdaApi.loadHistory().map { ChatLine(it.first, it.second) }
-    }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var loggedIn by remember { mutableStateOf(false) }
@@ -72,6 +67,11 @@ private fun AdaApp() {
     var prompt by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var lines by remember { mutableStateOf(listOf<ChatLine>()) }
+    LaunchedEffect(Unit) {
+        AdaApi.initialize(context)
+        conversationId = AdaApi.conversationId()
+        lines = AdaApi.loadHistory().map { ChatLine(it.first, it.second) }
+    }
 
     Surface(Modifier.fillMaxSize(), color = Ink) {
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp)) {
