@@ -3187,10 +3187,19 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         explicit_file = extract_explicit_file_request(job_task) if not resume_agent_job else None
         if explicit_file:
             file_name, file_content = explicit_file
+            publish_terminal_preview({
+                "event": "progress", "phase": "agent_step_start",
+                "tool": "create_file", "label": "Criar arquivo: " + str(file_name)[:140],
+                "status": "Gerando arquivo para download…",
+            })
             try:
                 file_metadata = await asyncio.to_thread(
                     create_generated_file, session_id, file_name, file_content
                 )
+                publish_terminal_preview({
+                    "event": "progress", "phase": "agent_step_result",
+                    "tool": "create_file", "ok": True, "status": "Arquivo criado e salvo.",
+                })
                 generated_files.append(file_metadata)
                 publish_generated_file(file_metadata)
                 events.append({
@@ -3743,6 +3752,17 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 "browser_result": browser_fallback,
                                 "note": "web_fetch falhou; a página foi aberta pelo Chromium como alternativa.",
                             }
+            if name != "terminal":
+                publish_terminal_preview({
+                    "event": "progress", "phase": "agent_step_result",
+                    "tool": name,
+                    "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
+                    "status": (
+                        "Concluído — resultado confirmado"
+                        if not isinstance(result, dict) or result.get("ok", True)
+                        else "Falhou — ferramenta retornou erro"
+                    ),
+                })
             print(f"[webloop] turn={turn} tool={name} -> {str(result)[:160]}")
             loop_messages.append({
                 "role": "user",
@@ -5129,6 +5149,29 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 terminal_calls_total += 1
                 terminal_calls_this_run += 1
             await persist_job("running")
+            if name != "terminal":
+                tool_labels = {
+                    "web_search": "Pesquisar na web",
+                    "web_fetch": "Ler página da web",
+                    "browser": "Navegar no navegador",
+                    "create_file": "Criar arquivo",
+                    "calculate": "Calcular",
+                    "spiderfoot_scan": "Executar investigação autorizada",
+                }
+                detail = (
+                    args.get("query") if name == "web_search"
+                    else args.get("action") if name == "browser"
+                    else args.get("name") if name == "create_file"
+                    else ""
+                )
+                step_label = tool_labels.get(name, "Executar ferramenta")
+                if detail:
+                    step_label += ": " + str(detail)[:140]
+                publish_terminal_preview({
+                    "event": "progress", "phase": "agent_step_start",
+                    "tool": name, "label": step_label,
+                    "status": step_label + "…",
+                })
             if name == "web_search":
                 loop_status["status"] = "Pesquisando…"
                 result = await tool_web_search(args["query"], args["limit"])
