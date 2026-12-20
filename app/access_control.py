@@ -445,3 +445,39 @@ def admin_grant_subscription(data: GrantSubscription, request: Request) -> dict[
         return {"granted": True, "subscription_id": row[0], "expires_at": row[1].astimezone(timezone.utc).isoformat()}
     finally:
         conn.close()
+
+
+@router.delete("/api/access/account")
+def self_delete_account(request: Request) -> dict[str, Any]:
+    """Permite que o próprio titular autenticado solicite a exclusão da conta."""
+    account_id = request.session.get("ada_account_id")
+    if not account_id or not re.fullmatch(r"[a-f0-9]{32}", str(account_id)):
+        raise HTTPException(status_code=401, detail="Entre na sua conta para solicitar a exclusão.")
+    from app.pix_payments import _ensure_pix, _private_dir
+
+    conn = _db()
+    proof_paths: list[str] = []
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure_pix(cur)
+                cur.execute("SELECT email FROM ada_m_accounts WHERE id=%s FOR UPDATE", (account_id,))
+                account = cur.fetchone()
+                if not account:
+                    raise HTTPException(status_code=404, detail="Conta não encontrada.")
+                cur.execute("SELECT proof_path FROM ada_m_pix_payments WHERE account_id=%s", (account_id,))
+                proof_paths = [row[0] for row in cur.fetchall() if row[0]]
+                cur.execute("DELETE FROM ada_m_accounts WHERE id=%s", (account_id,))
+        request.session.pop("ada_account_id", None)
+        request.session.pop("companion_id", None)
+        private_dir = _private_dir().resolve()
+        for raw_path in proof_paths:
+            try:
+                path = __import__("pathlib").Path(raw_path).resolve()
+                if path.parent == private_dir:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return {"deleted": True, "email": account[0]}
+    finally:
+        conn.close()

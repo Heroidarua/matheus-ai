@@ -340,6 +340,10 @@ async def sitemap_xml() -> Response:
 async def about_page() -> FileResponse:
     return FileResponse(STATIC_DIR / "sobre.html", headers={"Cache-Control": "public, max-age=300"})
 
+@app.get("/privacidade", include_in_schema=False)
+async def privacy_page() -> FileResponse:
+    return FileResponse(STATIC_DIR / "privacidade.html", headers={"Cache-Control": "public, max-age=300"})
+
 
 @app.get("/sw.js", include_in_schema=False)
 async def service_worker() -> FileResponse:
