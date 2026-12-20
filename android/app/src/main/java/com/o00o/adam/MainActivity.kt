@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,6 +57,13 @@ private data class ChatLine(val role: String, val content: String)
 @Composable
 private fun AdaApp() {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var conversationId by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) {
+        AdaApi.initialize(context)
+        conversationId = AdaApi.conversationId()
+        lines = AdaApi.loadHistory().map { ChatLine(it.first, it.second) }
+    }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var loggedIn by remember { mutableStateOf(false) }
@@ -149,10 +157,10 @@ private fun AdaApp() {
                         onClick = {
                             val question = prompt.trim()
                             if (question.isNotEmpty() && !busy) {
-                                lines = lines + ChatLine("user", question); prompt = ""; busy = true
+                                lines = lines + ChatLine("user", question); AdaApi.saveHistory(lines.map { line -> line.role to line.content }); prompt = ""; busy = true
                                 scope.launch {
-                                    runCatching { AdaApi.chat(lines.filter { it.role == "user" || it.role == "assistant" }.map { it.role to it.content }) }
-                                        .onSuccess { lines = lines + ChatLine("assistant", it) }
+                                    runCatching { AdaApi.chat(lines.filter { it.role == "user" || it.role == "assistant" }.map { it.role to it.content }, conversationId) }
+                                        .onSuccess { lines = lines + ChatLine("assistant", it); AdaApi.saveHistory(lines.map { line -> line.role to line.content }) }
                                         .onFailure { lines = lines + ChatLine("assistant", "Não consegui concluir: ${it.message}") }
                                     busy = false
                                 }
