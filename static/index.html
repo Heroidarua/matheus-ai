@@ -1672,10 +1672,26 @@ const history = [];
       result = result.replace(/<thinking>[\s\S]*$/gi, '');
       return result.trim();
     }
-    function renderMarkdown(text) {
+    function renderMarkdown(text, generatedFiles = []) {
+      const fileByName = new Map();
+      if (Array.isArray(generatedFiles)) {
+        generatedFiles.forEach(file => {
+          if (file && typeof file.id === 'string' && /^[0-9a-f-]{36}$/i.test(file.id) && typeof file.file_name === 'string') {
+            fileByName.set(file.file_name.toLowerCase(), file.id);
+          }
+        });
+      }
+      // Converte links sandbox emitidos pelo modelo em URLs reais e autenticadas da ADA-M.
+      // O arquivo precisa estar entre os artefatos confirmados pelo backend nesta resposta.
+      const linkedText = String(text || '').replace(/\[([^\]]+)\]\(sandbox:\/mnt\/data\/([^\s)]+)\)/gi, (whole, label, rawPath) => {
+        let fileName = rawPath.split('/').pop();
+        try { fileName = decodeURIComponent(fileName); } catch {}
+        const fileId = fileByName.get(fileName.toLowerCase());
+        return fileId ? '[' + label + '](/api/generated-files/' + encodeURIComponent(fileId) + ')' : label;
+      });
       const root = document.createElement('div');
       root.className = 'assistant-content';
-      const lines = String(text || '').replace(/\r/g, '').split('\n');
+      const lines = linkedText.replace(/\r/g, '').split('\n');
       let paragraph = [], list = null, codeLines = null, orderedCount = 0;
       const flushParagraph = () => {
         if (!paragraph.length) return;
@@ -1751,7 +1767,7 @@ const history = [];
       text = String(text || '').replace(/\$\s*\\(?:rightarrow|to|Rightarrow)\s*\$/g, match => match.includes('Rightarrow') ? '⇒' : '→')
         .replace(/\\(?:rightarrow|to)\b/g, '→')
         .replace(/\\Rightarrow\b/g, '⇒');
-      const pattern = new RegExp('\\*\\*(.+?)\\*\\*|\\*([^*]+)\\*|\\x60([^\\x60]+)\\x60|\\[([^\\]]+)\\]\\((https?:\\/\\/[^\\s)]+)\\)', 'g');
+      const pattern = new RegExp('\\*\\*(.+?)\\*\\*|\\*([^*]+)\\*|\\x60([^\\x60]+)\\x60|\\[([^\\]]+)\\]\\(((?:https?:\\/\\/|\\/)\\S+?)\\)', 'g');
       let cursor = 0, match;
       while ((match = pattern.exec(text)) !== null) {
         parent.appendChild(document.createTextNode(text.slice(cursor, match.index)));
@@ -1761,7 +1777,7 @@ const history = [];
         else if (match[3] !== undefined) { node = document.createElement('code'); node.textContent = match[3]; }
         else {
           node = document.createElement('a'); node.textContent = match[4]; node.href = match[5];
-          node.target = '_blank'; node.rel = 'noopener noreferrer';
+          if (/^https?:\\/\\//i.test(match[5])) { node.target = '_blank'; node.rel = 'noopener noreferrer'; }
         }
         parent.appendChild(node);
         cursor = pattern.lastIndex;
@@ -1842,7 +1858,7 @@ const history = [];
     }
 
     function displayAssistantReply(bubble, text, sources = [], artifact = null, artifactWarning = '', generatedFiles = []) {
-      const rendered = renderMarkdown(text);
+      const rendered = renderMarkdown(text, generatedFiles);
       addCodeCopyButtons(rendered);
       linkCitationReferences(rendered, sources);
       bubble.replaceChildren(rendered);
@@ -2610,7 +2626,7 @@ const history = [];
               speakLiveChunks(false);
             }
 
-            pending.replaceChildren(renderMarkdown(stripThinking(answer).replace(/\[\[ADA_GITHUB_PROJECT\]\][\s\S]*$/, '').trim()));
+            pending.replaceChildren(renderMarkdown(stripThinking(answer).replace(/\[\[ADA_GITHUB_PROJECT\]\][\s\S]*$/, '').trim(), streamFiles));
             pending.scrollIntoView({ behavior: 'smooth', block: 'end' });
           }
         };
