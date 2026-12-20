@@ -49,7 +49,7 @@ def normalize_model_message_for_tools(message: Mapping[str, Any]) -> str:
     tool_calls = message.get("tool_calls")
     if isinstance(tool_calls, list) and tool_calls:
         envelope = json.dumps({"tool_calls": tool_calls}, ensure_ascii=False)
-        return envelope + (("\\n" + content) if content.strip() else "")
+        return envelope + (("\n" + content) if content.strip() else "")
 
     # Compatibility with older OpenAI-compatible function_call responses.
     function_call = message.get("function_call")
@@ -58,7 +58,7 @@ def normalize_model_message_for_tools(message: Mapping[str, Any]) -> str:
             "name": function_call.get("name"),
             "arguments": function_call.get("arguments", {}),
         }, ensure_ascii=False)
-        return envelope + (("\\n" + content) if content.strip() else "")
+        return envelope + (("\n" + content) if content.strip() else "")
 
     return content
 
