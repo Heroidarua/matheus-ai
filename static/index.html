@@ -2559,6 +2559,30 @@ const history = [];
             }
             pending.scrollIntoView({behavior:'smooth',block:'end'}); return;
           }
+          if (eventName === 'image') {
+            if (typeof payload.image_data !== 'string' || !/^image\/(png|jpeg|webp)$/.test(payload.mime_type || '')) return;
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble assistant';
+            const image = document.createElement('img');
+            image.className = 'generated-image';
+            image.alt = String(payload.prompt || 'Imagem gerada pela ADA-M').slice(0, 1800);
+            image.loading = 'lazy';
+            const dataUrl = 'data:' + payload.mime_type + ';base64,' + payload.image_data;
+            image.src = dataUrl;
+            bubble.appendChild(image);
+            const actions = document.createElement('div');
+            actions.className = 'generated-image-actions';
+            const download = document.createElement('a');
+            download.className = 'image-download';
+            download.href = dataUrl;
+            download.download = 'ada-m-imagem-' + Date.now() + (payload.mime_type === 'image/jpeg' ? '.jpg' : payload.mime_type === 'image/webp' ? '.webp' : '.png');
+            download.textContent = '↓ Salvar imagem';
+            actions.appendChild(download);
+            bubble.appendChild(actions);
+            pending.appendChild(bubble);
+            pending.scrollIntoView({behavior:'smooth',block:'end'});
+            return;
+          }
           if (eventName === 'files') {
             const incomingFiles = Array.isArray(payload.files) ? payload.files.filter(file => file && typeof file.id === 'string') : [];
             const knownIds = new Set(streamFiles.map(file => file.id));
