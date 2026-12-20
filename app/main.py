@@ -3492,7 +3492,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         browser_recovery_attempts += 1
                         if content_out:
-                            loop_messages.append({"role": "assistant", "content": content_out[:6000]})
+                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
                         loop_messages.append({
                             "role": "system",
                             "content": (
@@ -3660,7 +3660,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         malformed_tool_retries += 1
                         if content_out:
-                            loop_messages.append({"role": "assistant", "content": content_out[:6000]})
+                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
                         file_task = (
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
@@ -3693,7 +3693,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
                         await persist_job("paused")
                     return (
-                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após ${TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
+                        f"❌ Não consegui obter uma chamada de ferramenta completa e válida após {TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
                         "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
                         "envie 'continuar' para tentar retomar."
                     ), data
@@ -5145,7 +5145,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         browser_recovery_attempts += 1
                         if content_out:
-                            loop_messages.append({"role": "assistant", "content": content_out[:6000]})
+                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
                         loop_messages.append({
                             "role": "system",
                             "content": (
@@ -5313,7 +5313,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
                         malformed_tool_retries += 1
                         if content_out:
-                            loop_messages.append({"role": "assistant", "content": content_out[:6000]})
+                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
                         file_task = (
                             is_file_creation_request(str(job_task))
                             or is_document_download_request(str(job_task))
@@ -5346,7 +5346,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
                         await persist_job("paused")
                     return (
-                        "❌ Não consegui obter uma chamada de ferramenta completa e válida após ${TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
+                        f"❌ Não consegui obter uma chamada de ferramenta completa e válida após {TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
                         "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
                         "envie 'continuar' para tentar retomar."
                     ), data
