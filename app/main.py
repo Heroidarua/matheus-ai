@@ -47,7 +47,7 @@ from app.companion import (
     get_companion_state,
     update_companion_state,
 )
-from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
+from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request
 from app.response_artifacts import get_response_artifact, save_response_artifact
@@ -3472,13 +3472,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not choices:
                 raise ValueError("O modelo não retornou escolhas")
             msg = choices[0].get("message") or {}
-            content_out = msg.get("content", "")
-            if isinstance(content_out, list):
-                content_out = "".join(str(x.get("text", "")) for x in content_out if isinstance(x, dict))
-            # Alguns endpoints OpenAI-compatible entregam a chamada em
-            # message.tool_calls, e não em message.content.
-            if not content_out and isinstance(msg.get("tool_calls"), list):
-                content_out = json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
+            # Preserva chamadas nativas mesmo quando o provedor também envia texto.
+            content_out = normalize_model_message_for_tools(msg)
             call = parse_tool_call(content_out) if use_tools else None
             # File creation is a side effect: accept it only when the original task explicitly requests a file.
             if call and call[0] == "create_file" and not (
@@ -5130,13 +5125,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not choices:
                 raise ValueError("O modelo não retornou escolhas")
             msg = choices[0].get("message") or {}
-            content_out = msg.get("content", "")
-            if isinstance(content_out, list):
-                content_out = "".join(str(x.get("text", "")) for x in content_out if isinstance(x, dict))
-            # Alguns endpoints OpenAI-compatible entregam a chamada em
-            # message.tool_calls, e não em message.content.
-            if not content_out and isinstance(msg.get("tool_calls"), list):
-                content_out = json.dumps({"tool_calls": msg["tool_calls"]}, ensure_ascii=False)
+            # Preserva chamadas nativas mesmo quando o provedor também envia texto.
+            content_out = normalize_model_message_for_tools(msg)
             call = parse_tool_call(content_out) if use_tools else None
             # File creation is a side effect: accept it only when the original task explicitly requests a file.
             if call and call[0] == "create_file" and not (

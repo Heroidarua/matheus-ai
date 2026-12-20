@@ -31,6 +31,38 @@ class ToolDefinition:
     handler: Callable[..., Any]
 
 
+def normalize_model_message_for_tools(message: Mapping[str, Any]) -> str:
+    """Preserve native tool calls even when the provider also returns message content."""
+    if not isinstance(message, Mapping):
+        return ""
+
+    content = message.get("content", "")
+    if isinstance(content, list):
+        content = "".join(
+            str(part.get("text", ""))
+            for part in content
+            if isinstance(part, dict) and isinstance(part.get("text", ""), str)
+        )
+    elif not isinstance(content, str):
+        content = ""
+
+    tool_calls = message.get("tool_calls")
+    if isinstance(tool_calls, list) and tool_calls:
+        envelope = json.dumps({"tool_calls": tool_calls}, ensure_ascii=False)
+        return envelope + (("\n" + content) if content.strip() else "")
+
+    # Compatibility with older OpenAI-compatible function_call responses.
+    function_call = message.get("function_call")
+    if isinstance(function_call, dict) and function_call:
+        envelope = json.dumps({
+            "name": function_call.get("name"),
+            "arguments": function_call.get("arguments", {}),
+        }, ensure_ascii=False)
+        return envelope + (("\n" + content) if content.strip() else "")
+
+    return content
+
+
 def parse_tool_call(
     response: str,
     allowed_tools: Mapping[str, ToolDefinition] | set[str] | tuple[str, ...],
