@@ -3451,7 +3451,18 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             # Se ainda há ações de navegador exigidas pelo pedido, não reserve
             # a última rodada para texto: ela também precisa poder executar a ferramenta.
             browser_steps_pending = set(required_browser_steps) - completed_browser_steps
-            use_tools = True
+            file_content_only_mode = (
+                file_content_fallback_attempts > 0
+                and not document_download_requested
+                and not generated_files
+                and (
+                    is_file_creation_request(str(job_task))
+                    or is_document_download_request(str(job_task))
+                )
+            )
+            # Depois de uma chamada create_file inválida, desative as ferramentas
+            # na rodada de recuperação para obrigar o modelo a entregar texto puro.
+            use_tools = not file_content_only_mode
             loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 resp = await _model_post(client, loop_messages, use_tools)
@@ -5072,7 +5083,18 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             # Se ainda há ações de navegador exigidas pelo pedido, não reserve
             # a última rodada para texto: ela também precisa poder executar a ferramenta.
             browser_steps_pending = set(required_browser_steps) - completed_browser_steps
-            use_tools = True
+            file_content_only_mode = (
+                file_content_fallback_attempts > 0
+                and not document_download_requested
+                and not generated_files
+                and (
+                    is_file_creation_request(str(job_task))
+                    or is_document_download_request(str(job_task))
+                )
+            )
+            # Depois de uma chamada create_file inválida, desative as ferramentas
+            # na rodada de recuperação para obrigar o modelo a entregar texto puro.
+            use_tools = not file_content_only_mode
             loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 resp = await _model_post(client, loop_messages, use_tools)
