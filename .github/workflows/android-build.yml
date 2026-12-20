@@ -2,7 +2,7 @@ name: Android native app build
 
 on:
   push:
-    branches: [feature/android-native-app]
+    branches: [main, feature/android-native-app]
     paths:
       - "android/**"
       - ".github/workflows/android-build.yml"
@@ -28,3 +28,10 @@ jobs:
           gradle-version: "8.13"
       - name: Build debug APK
         run: gradle --no-daemon -p android :app:assembleDebug
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ada-m-android-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
