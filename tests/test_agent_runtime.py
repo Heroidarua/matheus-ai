@@ -212,6 +212,22 @@ def test_terminal_tool_call_is_accepted_by_allowlist():
     assert call.arguments == {"command": "pwd && ls -la"}
 
 
+def test_image_generation_tool_call_is_accepted_by_allowlist():
+    tools = {
+        "generate_image": ToolDefinition(
+            "generate_image", "generate an image", ("prompt",),
+            lambda **kw: kw,
+        )
+    }
+    call = parse_tool_call(
+        '{"tool":"generate_image","args":{"prompt":"Uma paisagem amazônica","style":"realista"}}',
+        tools,
+    )
+    assert call is not None
+    assert call.name == "generate_image"
+    assert call.arguments == {"prompt": "Uma paisagem amazônica", "style": "realista"}
+
+
 @pytest.mark.asyncio
 async def test_run_tool_loop_executes_only_registered_tools():
     calls = 0
