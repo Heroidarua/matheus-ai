@@ -49,6 +49,7 @@ from app.companion import (
 )
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
+from app.agent_execution import AgentExecutionState
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request, is_job_cancellation_requested as is_agent_job_cancellation_requested, finalize_job_cancellation as finalize_agent_job_cancellation
 from app.response_artifacts import get_response_artifact, save_response_artifact
 from app.generated_files import create_generated_file, get_generated_file
@@ -3088,20 +3089,24 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         job_id = pending_agent_job.get("id") if resume_agent_job and pending_agent_job else None
         job_task = pending_agent_job.get("task") if resume_agent_job and pending_agent_job else last_user_message
         saved_state = (pending_agent_job or {}).get("state") or {}
-        terminal_calls_total = int(saved_state.get("terminal_calls_total", 0))
-        step_count = int(saved_state.get("step_count", 0))
-        events = list(saved_state.get("events") or [])
-        generated_files = list(saved_state.get("generated_files") or []) if resume_agent_job else []
-        pending_tool = saved_state.get("pending_tool")
-        required_browser_steps = required_browser_actions(job_task)
-        completed_browser_steps = {
-            event.get("action") for event in events
-            if event.get("tool") == "browser" and event.get("ok") and event.get("action")
-        }
-        browser_recovery_attempts = 0
-        terminal_calls_this_run = 0
-        pause_reason = ""
-        budget_exhausted = False
+        execution_state = AgentExecutionState.restore(
+            job_id=job_id,
+            task=job_task,
+            saved_state=saved_state,
+            resume=resume_agent_job,
+            required_browser_steps=required_browser_actions(job_task),
+        )
+        terminal_calls_total = execution_state.terminal_calls_total
+        step_count = execution_state.step_count
+        events = execution_state.events
+        generated_files = execution_state.generated_files
+        pending_tool = execution_state.pending_tool
+        required_browser_steps = execution_state.required_browser_steps
+        completed_browser_steps = execution_state.completed_browser_steps
+        browser_recovery_attempts = execution_state.browser_recovery_attempts
+        terminal_calls_this_run = execution_state.terminal_calls_this_run
+        pause_reason = execution_state.pause_reason
+        budget_exhausted = execution_state.budget_exhausted
 
         if resume_agent_job:
             restored_messages = saved_state.get("messages")
@@ -3110,21 +3115,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             sources = list(saved_state.get("sources") or [])
             fetched_urls = set(saved_state.get("fetched_urls") or [])
             if pending_tool:
-                uncertain = (
-                    "A execução anterior foi interrompida depois de registrar uma ferramenta como iniciada, "
-                    "mas antes de salvar seu resultado. O resultado é incerto. NÃO repita essa ação automaticamente. "
-                    "Primeiro verifique o estado atual de forma somente leitura e só então decida o próximo passo."
-                )
-                loop_messages.append({"role": "user", "content": uncertain})
-                events.append({
-                    "step": step_count,
-                    "tool": pending_tool.get("name", "unknown"),
-                    "command": (pending_tool.get("args") or {}).get("command", ""),
-                    "ok": False,
-                    "uncertain": True,
-                    "note": "Processo interrompido; ação não repetida automaticamente.",
-                })
-                pending_tool = None
+                execution_state.recover_uncertain_tool(loop_messages)
+                pending_tool = execution_state.pending_tool
             loop_messages.append({
                 "role": "user",
                 "content": "Retome a tarefa pausada usando o histórico e os resultados confirmados. Continue da próxima etapa ainda não concluída; não repita comandos já confirmados.",
@@ -3147,18 +3139,16 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         async def persist_job(status: str) -> None:
             if not job_id:
                 return
-            state = {
-                "messages": loop_messages,
-                "sources": sources,
-                "fetched_urls": sorted(fetched_urls),
-                "terminal_calls_total": terminal_calls_total,
-                "step_count": step_count,
-                "events": events[-80:],
-                "generated_files": generated_files[-30:],
-                "pending_tool": pending_tool,
-                "pause_reason": pause_reason,
-            }
-            state["cancel_requested"] = bool(saved_state.get("cancel_requested")) or status == "cancelled"
+            execution_state.terminal_calls_total = terminal_calls_total
+            execution_state.step_count = step_count
+            execution_state.pending_tool = pending_tool
+            execution_state.pause_reason = pause_reason
+            state = execution_state.checkpoint(
+                messages=loop_messages,
+                sources=sources,
+                fetched_urls=fetched_urls,
+                cancel_requested=status == "cancelled",
+            )
             await asyncio.to_thread(
                 save_agent_job, session_id, job_id, job_task, status, state
             )
@@ -3173,18 +3163,17 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if not requested:
                 return False
             pause_reason = "Cancelamento solicitado pelo usuário."
-            state = {
-                "messages": loop_messages,
-                "sources": sources,
-                "fetched_urls": sorted(fetched_urls),
-                "terminal_calls_total": terminal_calls_total,
-                "step_count": step_count,
-                "events": events[-80:],
-                "generated_files": generated_files[-30:],
-                "pending_tool": pending_tool,
-                "pause_reason": pause_reason,
-                "cancel_requested": True,
-            }
+            execution_state.terminal_calls_total = terminal_calls_total
+            execution_state.step_count = step_count
+            execution_state.pending_tool = pending_tool
+            execution_state.pause_reason = pause_reason
+            state = execution_state.checkpoint(
+                messages=loop_messages,
+                sources=sources,
+                fetched_urls=fetched_urls,
+                pause_reason=pause_reason,
+                cancel_requested=True,
+            )
             await asyncio.to_thread(
                 finalize_agent_job_cancellation, session_id, job_id, job_task, state
             )
