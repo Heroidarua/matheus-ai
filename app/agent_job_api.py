@@ -27,6 +27,11 @@ class AgentJobMessage(BaseModel):
     content: str = Field(max_length=40000)
 
 
+class AgentJobReconcileRequest(BaseModel):
+    outcome: str = Field(pattern="^(completed|not_executed)$")
+    details: str = Field(min_length=5, max_length=1000)
+
+
 class AgentJobCreateRequest(BaseModel):
     task: str = Field(min_length=1, max_length=8000)
     conversation_id: str | None = Field(
@@ -133,6 +138,7 @@ async def get_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
         "generated_files": state.get("generated_files", [])[-30:],
         "pause_reason": state.get("pause_reason"),
         "checkpoint_note": state.get("checkpoint_note"),
+        "pending_tool": state.get("pending_tool"),
     }
 
 
@@ -179,3 +185,60 @@ async def resume_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
     if not requeued:
         raise HTTPException(status_code=409, detail="A tarefa mudou de estado e não pôde ser retomada.")
     return {"id": job_id, "status": "queued"}
+
+
+@router.post("/api/agent/jobs/{job_id}/reconcile", status_code=202)
+async def reconcile_agent_job_api(
+    job_id: str, payload: AgentJobReconcileRequest, request: Request
+) -> dict[str, Any]:
+    """Resume an uncertain side effect only after explicit owner reconciliation."""
+    require_chat_access(request)
+    owner_id = _owner_id(request)
+    job = await __import__("asyncio").to_thread(get_job, owner_id, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    if job["status"] != "paused":
+        raise HTTPException(status_code=409, detail="Somente tarefas pausadas podem ser reconciliadas.")
+    state = dict(job.get("state") or {})
+    pending = state.get("pending_tool")
+    if not isinstance(pending, dict):
+        raise HTTPException(status_code=409, detail="A tarefa não possui uma ação pendente para reconciliar.")
+
+    tool_name = str(pending.get("name") or "ferramenta")
+    if payload.outcome == "completed":
+        instruction = (
+            "O usuário verificou manualmente que a ação pendente da ferramenta "
+            + tool_name
+            + " FOI CONCLUÍDA. Não repita essa ação. Continue somente as etapas restantes. "
+            "Confirmação do usuário: " + payload.details.strip()
+        )
+        ok = True
+    else:
+        instruction = (
+            "O usuário verificou manualmente que a ação pendente da ferramenta "
+            + tool_name
+            + " NÃO FOI EXECUTADA. Se ainda for necessária para cumprir a tarefa, "
+            "você pode executá-la uma vez e aguardar confirmação. "
+            "Confirmação do usuário: " + payload.details.strip()
+        )
+        ok = False
+
+    messages = list(state.get("messages") or [])
+    messages.append({"role": "user", "content": instruction})
+    state["messages"] = messages
+    state["pending_tool"] = None
+    state["resume"] = True
+    state["pause_reason"] = ""
+    state.setdefault("events", []).append({
+        "tool": tool_name,
+        "ok": ok,
+        "manual_reconciliation": True,
+        "outcome": payload.outcome,
+        "details": payload.details.strip(),
+    })
+    requeued = await __import__("asyncio").to_thread(
+        requeue_paused_job, owner_id, job_id, state
+    )
+    if not requeued:
+        raise HTTPException(status_code=409, detail="A tarefa mudou de estado e não pôde ser reconciliada.")
+    return {"id": job_id, "status": "queued", "reconciled": payload.outcome}
