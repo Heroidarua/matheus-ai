@@ -359,3 +359,49 @@ def recover_expired_jobs() -> dict[str, int]:
         return {"requeued": recovered, "paused_for_review": paused}
     finally:
         conn.close()
+
+
+def save_worker_checkpoint(
+    owner_id: str,
+    job_id: str,
+    worker_id: str,
+    task: str,
+    status: str,
+    state: dict[str, Any],
+) -> bool:
+    """Persist a checkpoint only while this worker still owns the active lease.
+
+    A stale worker must never overwrite a job after its lease has expired and
+    another worker has claimed it. Terminal/paused states release the lease.
+    """
+    allowed = {"running", "paused", "completed", "budget_exhausted", "failed", "cancelled"}
+    if status not in allowed:
+        raise ValueError("Status de checkpoint do worker inválido.")
+    worker_id = str(worker_id or "").strip()[:128]
+    if not worker_id:
+        raise ValueError("worker_id é obrigatório")
+    clean = _clean_state(state)
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para checkpoints do worker.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET task=%s,status=%s,state=%s::jsonb,updated_at=NOW(),
+                           worker_id=CASE WHEN %s='running' THEN worker_id ELSE NULL END,
+                           lease_until=CASE WHEN %s='running' THEN lease_until ELSE NULL END,
+                           heartbeat_at=CASE WHEN %s='running' THEN heartbeat_at ELSE NULL END
+                       WHERE id=%s AND owner_id=%s
+                         AND status='running' AND worker_id=%s
+                         AND lease_until > NOW()""",
+                    (
+                        _sanitize(task), status, json.dumps(clean, ensure_ascii=False),
+                        status, status, status, job_id, owner_id, worker_id,
+                    ),
+                )
+                return cur.rowcount == 1
+    finally:
+        conn.close()
