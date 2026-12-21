@@ -32,12 +32,12 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "model": image_result.model, "mime_type": image_result.mime_type,
             })
             return result
-        except ctx.HTTPException as image_error:
+        except ctx.image_error_type as image_error:
             ctx.events.append({
                 "step": ctx.get_step_count(), "tool": "generate_image", "ok": False,
-                "error": str(image_error.status_code),
+                "error": str(getattr(image_error, "status_code", "image_error")),
             })
-            return {"ok": False, "error": str(image_error.detail)[:400]}
+            return {"ok": False, "error": str(getattr(image_error, "detail", image_error))[:400]}
 
     async def execute_web_search(query: str, limit: int, **_ignored: Any) -> dict[str, Any]:
         ctx.loop_status["status"] = "Pesquisando…"
