@@ -2516,7 +2516,6 @@ const history = [];
             .filter(item => item.content.trim());
           const queuedResponse = await fetch('/api/agent/jobs', {
             method: 'POST',
-            signal: requestController.signal,
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2543,7 +2542,6 @@ const history = [];
           while (!requestController.signal.aborted) {
             const statusResponse = await fetch('/api/agent/jobs/' + encodeURIComponent(jobId), {
               credentials: 'same-origin',
-              signal: requestController.signal,
               cache: 'no-store'
             });
             if (!statusResponse.ok) throw new Error('Não foi possível consultar o estado da tarefa em segundo plano.');
