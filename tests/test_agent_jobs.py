@@ -193,7 +193,7 @@ def test_job_cancellation_flag_is_owner_scoped(monkeypatch, row, expected):
     monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
     assert agent_jobs.is_job_cancellation_requested("owner-1", "job-1") is expected
     sql, params = conn.cursor_instance.statements[-1]
-    assert "WHERE id=%s AND owner_id=%s AND status='running'" in sql
+    assert "WHERE id=%s AND owner_id=%s AND status IN ('running','cancelled')" in sql
     assert params == ("job-1", "owner-1")
     assert conn.closed
 
@@ -216,4 +216,18 @@ def test_finalize_job_cancellation_requires_existing_signal(monkeypatch, rowcoun
     assert "status='running'" in sql
     assert "state->'cancel_requested'='true'::jsonb" in sql
     assert params[2:] == ("job-1", "owner-1")
+    assert conn.closed
+
+
+def test_runtime_checkpoint_preserves_cancel_requested_signal(monkeypatch):
+    conn = _FakeConnection(1)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    agent_jobs.save_job(
+        "owner-1", "job-1", "Tarefa", "running",
+        {"messages": [], "step_count": 4},
+    )
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "THEN 'cancelled' ELSE %s END" in sql
+    assert "jsonb_set(%s::jsonb,'{cancel_requested}','true'::jsonb,true)" in sql
+    assert params[-2:] == ("job-1", "owner-1")
     assert conn.closed
