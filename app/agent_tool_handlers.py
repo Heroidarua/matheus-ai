@@ -64,7 +64,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
         ctx.events.append({
             "step": ctx.get_step_count(), "tool": "spiderfoot_scan",
             "target": target, "ok": bool(result.get("ok")),
-            "scan_id": result.get("scan_id), "status": result.get("status"),
+            "scan_id": result.get("scan_id"), "status": result.get("status"),
             "total_events": result.get("total_events"),
         })
         return result
