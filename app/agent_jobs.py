@@ -440,6 +440,28 @@ def get_job(owner_id: str, job_id: str) -> dict[str, Any] | None:
         conn.close()
 
 
+
+def is_job_cancellation_requested(owner_id: str, job_id: str) -> bool:
+    """Read the cooperative cancellation flag for a running job owned by this account."""
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para consultar cancelamento.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """SELECT COALESCE(state->'cancel_requested','false'::jsonb) = 'true'::jsonb
+                       FROM ada_m_agent_jobs
+                       WHERE id=%s AND owner_id=%s AND status='running' LIMIT 1""",
+                    (job_id, owner_id),
+                )
+                row = cur.fetchone()
+        return bool(row and row[0])
+    finally:
+        conn.close()
+
+
 def request_job_cancellation(owner_id: str, job_id: str) -> str:
     """Cancel queued/paused jobs immediately; signal running jobs cooperatively.
 
