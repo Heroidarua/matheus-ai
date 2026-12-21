@@ -36,6 +36,8 @@ MAX_TABS = max(1, min(int(os.getenv("BROWSER_MAX_TABS", "1")), 4))
 SESSION_TTL = max(60, min(int(os.getenv("BROWSER_SESSION_TTL", "1800")), 86400))
 ACTION_TIMEOUT_MS = max(3000, min(int(os.getenv("BROWSER_ACTION_TIMEOUT_MS", "15000")), 30000))
 MAX_TEXT_CHARS = 12000
+INTERACTIVE_SELECTOR = "a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible"
+FILLABLE_SELECTOR = "input:visible,textarea:visible,[contenteditable=true]:visible"
 SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]{20,128}$")
 
 
@@ -442,13 +444,14 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                     result["note"] = "A resposta não é uma página textual legível; nenhum conteúdo binário foi enviado ao agente."
                 return await attach_captcha_status(page, result)
             if payload.action == "inspect":
-                elements = await page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").evaluate_all("""els => els.filter(el => el.getClientRects().length).slice(0, 80).map((el, index) => ({index, tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 180), role: el.getAttribute("role") || "", aria_label: el.getAttribute("aria-label") || "", href: el.getAttribute("href") || "", type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", placeholder: el.getAttribute("placeholder") || ""}))""")
-                logger.info("browser_inspect_complete request_id=%s url=%s visible_elements=%d", request_id, safe_log_url(page.url), len(elements))
-                return await attach_captcha_status(page, {"ok": True, "url": page.url, "title": (await page.title())[:300], "elements": elements})
+                elements = await page.locator(INTERACTIVE_SELECTOR).evaluate_all("""els => els.slice(0, 80).map((el, index) => ({index, tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 180), role: el.getAttribute("role") || "", aria_label: el.getAttribute("aria-label") || "", href: el.getAttribute("href") || "", type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", placeholder: el.getAttribute("placeholder") || ""}))""")
+                fillable = await page.locator(FILLABLE_SELECTOR).evaluate_all("""els => els.slice(0, 80).map((el, fill_index) => ({fill_index, tag: el.tagName.toLowerCase(), type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", placeholder: el.getAttribute("placeholder") || "", aria_label: el.getAttribute("aria-label") || ""}))""")
+                logger.info("browser_inspect_complete request_id=%s url=%s visible_elements=%d fillable_elements=%d", request_id, safe_log_url(page.url), len(elements), len(fillable))
+                return await attach_captcha_status(page, {"ok": True, "url": page.url, "title": (await page.title())[:300], "elements": elements, "fillable_elements": fillable})
             if payload.action == "hover":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação hover exige selector ou index obtido em inspect.")
-                target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
+                target = page.locator(payload.selector).first if payload.selector else page.locator(INTERACTIVE_SELECTOR).nth(payload.index)
                 await target.hover()
                 await page.wait_for_timeout(150)
                 extracted = await extract_page_content(page)
@@ -491,7 +494,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             if payload.action == "click":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação click exige selector ou index obtido em inspect.")
-                target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
+                target = page.locator(payload.selector).first if payload.selector else page.locator(INTERACTIVE_SELECTOR).nth(payload.index)
                 target_count = await target.count()
                 target_info = await target.first.evaluate("""el => ({tag: el.tagName.toLowerCase(), role: el.getAttribute("role") || "", text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 120)})""") if target_count else None
                 logger.info("browser_click_start request_id=%s selector=%r index=%s matches=%d target=%s", request_id, (payload.selector or "")[:240], payload.index, target_count, target_info)
@@ -504,19 +507,25 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             if payload.action == "fill":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação fill exige selector ou index.")
-                target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
+                target = page.locator(payload.selector).first if payload.selector else page.locator(FILLABLE_SELECTOR).nth(payload.index)
+                await target.wait_for(state="visible", timeout=3000)
+                target_info = await target.evaluate("""el => ({tag: el.tagName.toLowerCase(), type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", disabled: !!el.disabled, read_only: !!el.readOnly, contenteditable: el.isContentEditable})""")
+                editable = target_info["tag"] in {"input", "textarea"} or target_info["contenteditable"]
+                if not editable or target_info["disabled"] or target_info["read_only"]:
+                    raise HTTPException(status_code=422, detail={"message": "O alvo selecionado não é um campo editável.", "target": target_info, "hint": "Execute inspect e use fill_index de fillable_elements ou um seletor específico."})
                 await target.fill(payload.text or "")
-                return await attach_captcha_status(page, {"ok": True, "filled": True, "selector": payload.selector})
+                logger.info("browser_fill_complete request_id=%s target=%s", request_id, target_info)
+                return await attach_captcha_status(page, {"ok": True, "filled": True, "selector": payload.selector, "target": target_info})
             if payload.action == "select":
                 if (not payload.selector and payload.index is None) or payload.value is None:
                     raise HTTPException(status_code=400, detail="A ação select exige selector ou index e value.")
-                target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
+                target = page.locator(payload.selector).first if payload.selector else page.locator(INTERACTIVE_SELECTOR).nth(payload.index)
                 selected = await target.select_option(value=payload.value)
                 return await attach_captcha_status(page, {"ok": True, "selected": selected})
             if payload.action == "press":
                 if (not payload.selector and payload.index is None) or not payload.key:
                     raise HTTPException(status_code=400, detail="A ação press exige selector ou index e key.")
-                target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
+                target = page.locator(payload.selector).first if payload.selector else page.locator(INTERACTIVE_SELECTOR).nth(payload.index)
                 await target.press(payload.key)
                 return await attach_captcha_status(page, {"ok": True, "pressed": payload.key})
             if payload.action == "text":
