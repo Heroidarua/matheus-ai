@@ -24,7 +24,7 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
-from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response
+from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response\nfrom captcha_detection import detect_captcha
 
 logger = logging.getLogger("ada_browser.audit")
 API_KEY = os.getenv("ADA_BROWSER_API_KEY", "").strip()
@@ -358,7 +358,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
     logger.info("browser_action_received request_id=%s action=%s", request_id, payload.action)
     if not SESSION_ID_RE.fullmatch(payload.session_id):
         raise HTTPException(status_code=400, detail="Identificador de sessão inválido.")
-    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
+    allowed = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status", "captcha_check"}
     if payload.action not in allowed:
         raise HTTPException(status_code=400, detail="Ação de navegador não permitida.")
 
@@ -389,7 +389,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             session.active_page = payload.tab
         page = session.pages[session.active_page]
         try:
-            if payload.action == "network_start":
+            if payload.action == "captcha_check":\n                return {"ok": True, "url": page.url, "captcha": await detect_captcha(page)}\n            if payload.action == "network_start":
                 session.network_events.clear()
                 session.network_request_index.clear()
                 session.network_capture_bytes = 0
