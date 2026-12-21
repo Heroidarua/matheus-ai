@@ -403,7 +403,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
         page = session.pages[session.active_page]
         try:
             if payload.action == "captcha_check":
-                return {"ok": True, "url": page.url, "captcha": await detect_captcha(page)}
+                return await attach_captcha_status(page, {"ok": True, "url": page.url})
             if payload.action == "network_start":
                 session.network_events.clear()
                 session.network_request_index.clear()
@@ -485,13 +485,13 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                     }
                     return lines.join("\\n").slice(0, 5000);
                 }""")
-                return {
+                return await attach_captcha_status(page, {
                     "ok": True,
                     "action": "scroll",
                     "url": page.url,
                     "title": (await page.title())[:300],
                     **build_scroll_evidence(payload.delta_y, scroll_y_before, scroll_y_after, visible_text),
-                }
+                })
             if payload.action == "click":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação click exige selector ou index obtido em inspect.")
