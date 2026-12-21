@@ -2500,6 +2500,94 @@ const history = [];
           while (history.length > 12) history.shift();
           return;
         }
+        // O modo Agente usa a fila persistente e pode continuar mesmo após
+        // a conexão HTTP original terminar. Os outros modos mantêm o SSE atual.
+        if (currentMode === 'agente' && !files.length) {
+          const priorMessages = history.slice(0, -1)
+            .filter(item => item && ['user', 'assistant'].includes(item.role))
+            .map(item => ({
+              role: item.role,
+              content: typeof item.content === 'string'
+                ? item.content
+                : Array.isArray(item.content)
+                  ? item.content.filter(part => part && part.type === 'text').map(part => String(part.text || '')).join('\n')
+                  : ''
+            }))
+            .filter(item => item.content.trim());
+          const queuedResponse = await fetch('/api/agent/jobs', {
+            method: 'POST',
+            signal: requestController.signal,
+            credentials: 'same-origin',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              task: userText,
+              conversation_id: activeConversationId,
+              mode: currentMode,
+              response_length: responseLength.value,
+              dev_agent_project_id: window.__adaDevAgentProjectContext?.id || null,
+              messages: priorMessages
+            })
+          });
+          if (!queuedResponse.ok) {
+            const failureText = await queuedResponse.text();
+            let detail = failureText;
+            try { detail = JSON.parse(failureText).detail || failureText; } catch {}
+            throw new Error(String(detail).replace(/<[^>]*>/g, ' ').slice(0, 300) || ('Falha ao enfileirar tarefa (HTTP ' + queuedResponse.status + ').'));
+          }
+          const queuedJob = await queuedResponse.json();
+          const jobId = String(queuedJob.id || '');
+          if (!jobId) throw new Error('O servidor não retornou o identificador da tarefa.');
+          pending.textContent = 'Tarefa salva na fila persistente da ADA-M. Aguardando o worker…';
+          let jobResult = null;
+          let seenEvents = 0;
+          while (!requestController.signal.aborted) {
+            const statusResponse = await fetch('/api/agent/jobs/' + encodeURIComponent(jobId), {
+              credentials: 'same-origin',
+              signal: requestController.signal,
+              cache: 'no-store'
+            });
+            if (!statusResponse.ok) throw new Error('Não foi possível consultar o estado da tarefa em segundo plano.');
+            jobResult = await statusResponse.json();
+            const events = Array.isArray(jobResult.events) ? jobResult.events : [];
+            for (const event of events.slice(seenEvents)) {
+              if (event && typeof event.status === 'string' && event.status) {
+                pending.textContent = event.status;
+              } else if (event && event.phase === 'start') {
+                pending.textContent = 'Executando no terminal: ' + String(event.command || '').slice(0, 180);
+              } else if (event && event.phase === 'output') {
+                pending.textContent = 'Executando comando no terminal…';
+              } else if (event && event.tool) {
+                pending.textContent = 'Executando ferramenta: ' + String(event.tool).slice(0, 80);
+              }
+            }
+            seenEvents = Math.max(seenEvents, events.length);
+            if (['completed', 'paused', 'budget_exhausted', 'failed', 'cancelled'].includes(jobResult.status)) break;
+            await new Promise(resolve => setTimeout(resolve, 1200));
+          }
+          if (requestController.signal.aborted) {
+            fetch('/api/agent/jobs/' + encodeURIComponent(jobId) + '/cancel', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' }
+            }).catch(() => {});
+            pending.textContent = 'Solicitação de cancelamento enviada. A tarefa vai parar entre etapas seguras.';
+            return;
+          }
+          const finalReply = String(
+            jobResult?.reply ||
+            jobResult?.pause_reason ||
+            (jobResult?.status === 'failed'
+              ? 'A tarefa falhou antes de produzir uma resposta final. Consulte o histórico da tarefa.'
+              : 'A tarefa terminou com status: ' + String(jobResult?.status || 'desconhecido'))
+          );
+          const finalFiles = Array.isArray(jobResult?.generated_files) ? jobResult.generated_files : [];
+          pending.replaceChildren(renderMarkdown(finalReply, finalFiles));
+          history.push({ role: 'assistant', content: finalReply });
+          while (history.length > 12) history.shift();
+          chatTranscript.push({ role: 'assistant', text: finalReply });
+          persistCurrentConversation();
+          return;
+        }
+
         const response = await fetch('/api/chat', {
           method: 'POST',
           signal: requestController.signal,
