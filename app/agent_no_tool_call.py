@@ -84,7 +84,7 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
         if ctx.is_substantive_document_content(body):
             name = (
                 "redacao-ada-m.pdf"
-                if re.search(r"\\b(reda[cç][aã]o|ensaio|disserta[cç][aã]o)\\b", ctx.task, re.IGNORECASE)
+                if re.search(r"\b(reda[cç][aã]o|ensaio|disserta[cç][aã]o)\b", ctx.task, re.IGNORECASE)
                 else "documento-ada-m.pdf"
             )
             try:
@@ -103,7 +103,7 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                 state["step_count"] = int(state.get("step_count", 0)) + 1
                 ctx.data["generated_files"] = ctx.generated_files
                 reply = (
-                    content.strip() + "\\n\\n---\\n\\n✅ **PDF criado com sucesso:** "
+                    content.strip() + "\n\n---\n\n✅ **PDF criado com sucesso:** "
                     + str(metadata.get("file_name", name))
                     + ". O link para baixar está logo abaixo desta resposta."
                 )
@@ -166,13 +166,13 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
             await ctx.persist_job("running")
             return AgentNoToolCallResult(continue_loop=True)
         if plain and not attempted and len(plain) >= 160:
-            plain = re.sub(r"^\\s*```[a-zA-Z0-9_-]*\\s*|\\s*```$", "", plain).strip()
+            plain = re.sub(r"^\s*```[a-zA-Z0-9_-]*\s*|\s*```$", "", plain).strip()
             requested = re.search(
-                r"([A-Za-z0-9][A-Za-z0-9._-]{0,120}\\.(?:txt|md|csv|json|html|xml|py|js|css|ya?ml|sql|log|pdf|docx|xlsx|pptx))",
+                r"([A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:txt|md|csv|json|html|xml|py|js|css|ya?ml|sql|log|pdf|docx|xlsx|pptx))",
                 ctx.task, re.IGNORECASE,
             )
             extension = re.search(
-                r"\\b(txt|md|csv|json|html|xml|py|js|css|yaml|yml|sql|log|pdf|docx|xlsx|pptx)\\b",
+                r"\b(txt|md|csv|json|html|xml|py|js|css|yaml|yml|sql|log|pdf|docx|xlsx|pptx)\b",
                 ctx.task, re.IGNORECASE,
             )
             name = requested.group(1) if requested else "resumo-ada-m." + (extension.group(1).lower() if extension else "txt")
