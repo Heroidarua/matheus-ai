@@ -145,3 +145,21 @@ async def test_generated_file_updates_step_count_before_completion_checkpoint():
     assert result.continue_loop is False
     assert ctx.state["step_count"] == 1
     assert calls["persisted"] == ["completed"]
+
+
+@pytest.mark.asyncio
+async def test_uncertain_file_storage_result_pauses_with_pending_intent():
+    def fail_create(_owner, _name, _body):
+        raise RuntimeError("database connection lost after write")
+
+    ctx, calls = make_context(
+        content="Conteúdo válido " * 20,
+        create_generated_file=fail_create,
+    )
+    result = await resolve_agent_no_tool_call(ctx)
+
+    assert result.continue_loop is False
+    assert "pode ter sido salvo" in result.reply
+    assert ctx.state["pending_tool"]["name"] == "create_file"
+    assert ctx.state["pause_reason"]
+    assert calls["persisted"] == ["paused"]
