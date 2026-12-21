@@ -114,3 +114,34 @@ async def test_document_download_saves_pdf_after_substantive_content():
     assert result.continue_loop is False
     assert calls["created"][0]["file_name"] == "documento-ada-m.pdf"
     assert "PDF criado com sucesso" in result.reply
+
+
+@pytest.mark.asyncio
+async def test_malformed_tool_exhaustion_sets_pause_reason_before_checkpoint():
+    ctx, calls = make_context(
+        content='{"tool": "browser"',
+        state={
+            "browser_recovery_attempts": 0,
+            "document_content_attempts": 0,
+            "file_content_fallback_attempts": 1,
+            "malformed_tool_retries": 2,
+            "step_count": 0,
+            "pause_reason": None,
+        },
+        task="executar browser",
+        is_file_creation_request=lambda _task: False,
+        is_document_download_request=lambda _task: False,
+    )
+    result = await resolve_agent_no_tool_call(ctx)
+    assert result.continue_loop is False
+    assert ctx.state["pause_reason"] == "Chamada de ferramenta inválida; checkpoint preservado."
+    assert calls["persisted"] == ["paused"]
+
+
+@pytest.mark.asyncio
+async def test_generated_file_updates_step_count_before_completion_checkpoint():
+    ctx, calls = make_context(content="Conteúdo válido " * 20)
+    result = await resolve_agent_no_tool_call(ctx)
+    assert result.continue_loop is False
+    assert ctx.state["step_count"] == 1
+    assert calls["persisted"] == ["completed"]
