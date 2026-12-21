@@ -161,7 +161,7 @@ def build_agent_job_runner():
         pending_tool = None
         required_browser_steps = execution.required_browser_steps
         completed_browser_steps = execution.completed_browser_steps
-        browser_recovery_attempts = execution.browser_recovery_attempts
+        browser_recovery_attempts = int(saved.get("browser_recovery_attempts", 0))
         pause_reason = str(saved.get("pause_reason") or "")
         document_content_attempts = int(saved.get("document_content_attempts", 0))
         file_content_fallback_attempts = int(saved.get("file_content_fallback_attempts", 0))
@@ -173,7 +173,10 @@ def build_agent_job_runner():
             explicit_terminal_task=main.is_terminal_task(task),
             browser_task=main.is_browser_task(task),
         )
-        document_download_requested = main.is_document_download_request(task)
+        document_download_requested = (
+            main.is_document_download_request(task)
+            or main.is_file_download_followup(task, messages)
+        )
         terminal_session: dict[str, Any] = {"companion_id": owner_id}
         project_id = str(saved.get("dev_agent_project_id") or "")
         if project_id:
@@ -185,7 +188,7 @@ def build_agent_job_runner():
             terminal_session["_ada_dev_workspace"] = expected_workspace
             if messages and messages[0].get("role") == "system":
                 messages[0]["content"] = str(messages[0].get("content") or "") + (
-                    "\\n\\nMODO DESENVOLVEDOR — PROJETO ATIVO: "
+                    "\n\nMODO DESENVOLVEDOR — PROJETO ATIVO: "
                     + str(project.get("name") or "Projeto")
                     + ". Workspace exclusivo: " + expected_workspace
                     + ". Execute comandos somente dentro deste workspace; não faça deploy, push remoto, "
@@ -495,6 +498,7 @@ def build_agent_job_runner():
                 has_file_content_fallback=lambda: file_content_fallback_attempts > 0,
                 set_status=lambda value: loop_status.__setitem__("status", value),
                 model_name=active_model_name,
+                max_turns=100,
             )
         )
 
@@ -504,6 +508,9 @@ def build_agent_job_runner():
         elif await cancellation_requested() or runtime_result.data.get("cancelled"):
             terminal_status = "cancelled"
             runtime_state["cancel_requested"] = True
+        elif runtime_result.data.get("budget_exhausted"):
+            terminal_status = "budget_exhausted"
+            pause_reason = "Limite de 100 turnos do modelo atingido; checkpoint preservado."
         elif terminal_status == "completed" and pause_reason:
             terminal_status = "paused"
 
