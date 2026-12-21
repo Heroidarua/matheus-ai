@@ -334,7 +334,8 @@ def heartbeat_job(job_id: str, worker_id: str, lease_seconds: int = _WORKER_LEAS
                        SET heartbeat_at=NOW(),
                            lease_until=NOW() + (%s * INTERVAL '1 second'),
                            updated_at=NOW()
-                       WHERE id=%s AND status='running' AND worker_id=%s""",
+                       WHERE id=%s AND status='running' AND worker_id=%s
+                         AND lease_until > NOW()""",
                     (lease_seconds, job_id, worker_id),
                 )
                 return cur.rowcount == 1
