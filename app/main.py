@@ -53,6 +53,7 @@ from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
 from app.agent_job_controller import AgentJobController
+from app.agent_runtime_helpers import FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
@@ -3184,17 +3185,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         async def stop_if_cancelled() -> bool:
             return await job_controller.stop_if_cancelled()
 
-        file_tool_instruction = (
-            "FERRAMENTA DE ARQUIVOS create_file: quando o usuário pedir um arquivo para baixar, "
-            "crie o arquivo de verdade usando uma chamada JSON EXCLUSIVA no formato "
-            '{"tool":"create_file","args":{"name":"relatorio.pdf","content":"conteúdo"}}. '
-            "Não diga que criou antes de receber ok=true. Formatos: TXT, MD, CSV, JSON, HTML, XML, PY, JS, CSS, YAML, SQL, LOG, PDF, DOCX, XLSX e PPTX. "
-            "Para PDF e DOCX, envie texto com títulos Markdown (#, ##, ###). "
-            "Para XLSX, content deve ser JSON no formato {\"sheets\":[{\"name\":\"Dados\",\"rows\":[[\"Coluna\"],[\"Valor\"]]}]}. "
-            "Para PPTX, content deve ser JSON no formato {\"slides\":[{\"title\":\"Título\",\"bullets\":[\"Ponto 1\"]}]}. "
-            "Crie somente os arquivos distintos que o usuário pediu explicitamente. Se pediu um único arquivo, faça uma única chamada create_file e encerre a tarefa imediatamente após receber ok=true. Não crie arquivos de exemplo ou arquivos extras. "
-            "A resposta final deve informar que os links de download aparecerão no chat."
-        )
         if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)) or file_download_followup_requested:
             if loop_messages and loop_messages[0].get("role") == "system":
                 if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
@@ -3258,40 +3248,11 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 )
 
         async def forward_terminal_event(event: dict[str, Any]) -> None:
-            if event.get("event") == "output":
-                publish_terminal_preview({
-                    "phase": "output",
-                    "stream": event.get("stream", "stdout"),
-                    "text": redact_terminal_preview(event.get("text", "")),
-                })
+            normalized_event = build_terminal_output_event(event, redact_terminal_preview)
+            if normalized_event is not None:
+                publish_terminal_preview(normalized_event)
 
-        def terminal_reply(result: dict[str, Any]) -> str:
-            if result.get("status") == "started" and result.get("completion_confirmed") is False:
-                return (
-                    "🟡 **Instalação administrativa iniciada na VPS.**\n\n"
-                    + str(result.get("message") or "A solicitação foi aceita.")
-                    + "\n\nA tarefa está rodando em segundo plano. O início foi confirmado, mas a conclusão ainda NÃO foi verificada."
-                )
-            if result.get("error"):
-                return "❌ **O terminal não conseguiu executar o comando.**\n\n" + str(result["error"])
-            stdout = str(result.get("stdout") or "")
-            stderr = str(result.get("stderr") or "")
-            output = stdout
-            if stderr:
-                output += ("\n" if output else "") + "[stderr]\n" + stderr
-            if not output:
-                output = "(comando executado sem saída)"
-            exit_code = result.get("exit_code", 0)
-            heading = (
-                "✅ **Comando executado no terminal Linux isolado.**"
-                if exit_code == 0
-                else "⚠️ **Comando executado, mas terminou com erro.**"
-            )
-            return (
-                heading + "\n\n"
-                + output[:10000]
-                + f"\n\nCódigo de saída: {exit_code}\nWorkspace: {result.get('workspace', '/home/ada-runner/workspace')}"
-            )
+        terminal_reply = format_terminal_reply
 
         if terminal_required:
             if await stop_if_cancelled():
