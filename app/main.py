@@ -50,6 +50,10 @@ from app.companion import (
 )
 from app.agent_model_client import AgentModelClient
 from app.agent_runner import request_agent_turn
+from app.agent_browser_runtime import (
+    AgentBrowserRuntimeContext,
+    prepare_required_browser_execution,
+)
 from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
@@ -3206,157 +3210,26 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 print(f"[webloop] forced terminal execution -> {str(result)[:300]}")
                 return terminal_reply(result), {"model": active_model_name}
 
-        # Opening the browser alone is not permission to navigate. Create a blank
-        # tab deterministically and return immediately so the model cannot choose a site.
-        if required_browser_steps == ("new_tab",) and not resume_agent_job:
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            loop_status["status"] = "Abrindo uma nova aba em branco…"
-            blank_tab_result = await tool_browser_action(browser_session_id, action="new_tab")
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A abertura da aba já havia sido iniciada; nenhuma nova etapa será executada.", {"model": active_model_name, "cancelled": True})
-            blank_tab_ok = bool(
-                blank_tab_result.get("ok")
-                and not blank_tab_result.get("fallback_used")
+        browser_preparation = await prepare_required_browser_execution(
+            AgentBrowserRuntimeContext(
+                task=job_task,
+                session_id=session_id,
+                active_model_name=active_model_name,
+                required_steps=required_browser_steps,
+                resume=resume_agent_job,
+                step_count=step_count,
+                completed_steps=completed_browser_steps,
+                events=events,
+                messages=loop_messages,
+                loop_status=loop_status,
+                browser_session_id=browser_session_id,
+                browser_task_plan=browser_task_plan,
+                browser_action=tool_browser_action,
+                stop_if_cancelled=stop_if_cancelled,
             )
-            if not blank_tab_ok:
-                error_text = blank_tab_result.get("error") or "O serviço não confirmou a abertura da aba em branco."
-                return (
-                    "❌ **Não consegui abrir uma nova aba em branco no navegador.** "
-                    f"Erro: {error_text}",
-                    {"model": active_model_name, "browser_error": error_text},
-                )
-            return (
-                "Navegador aberto em uma nova aba em branco. Estou aguardando sua próxima instrução; "
-                "não acessei nenhum site nem fiz pesquisas.",
-                {"model": active_model_name, "browser": "blank_tab_opened"},
-            )
-
-        # Execute mandatory navigation in the backend, not through model-generated JSON.
-        # This guarantees Chromium opens, inspects, scrolls (when requested), and reinspects.
-        browser_url, browser_scroll_delta = browser_task_plan(job_task)
-        if required_browser_steps and browser_url and not resume_agent_job:
-            browser_sequence: list[tuple[str, dict[str, Any]]] = [
-                ("open", {"url": browser_url}),
-                ("inspect", {}),
-            ]
-            if browser_scroll_delta is not None:
-                browser_sequence.extend([
-                    ("scroll", {"delta_y": browser_scroll_delta}),
-                    ("inspect", {}),
-                ])
-            browser_evidence: list[dict[str, Any]] = []
-            for browser_action, browser_args in browser_sequence:
-                if await stop_if_cancelled():
-                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-                loop_status["status"] = {
-                    "open": "Abrindo no Chromium…",
-                    "inspect": "Inspecionando elementos visíveis…",
-                    "scroll": "Rolando a página no Chromium…",
-                }[browser_action]
-                browser_result = await tool_browser_action(
-                    session_id, action=browser_action, **browser_args
-                )
-                confirmed = bool(browser_result.get("ok") and not browser_result.get("fallback_used"))
-                if browser_action == "open":
-                    confirmed = confirmed and bool(browser_result.get("url"))
-                elif browser_action == "inspect":
-                    confirmed = confirmed and isinstance(browser_result.get("elements"), list)
-                elif browser_action == "scroll":
-                    confirmed = confirmed and all(
-                        isinstance(browser_result.get(key), (int, float))
-                        and not isinstance(browser_result.get(key), bool)
-                        for key in ("requested_delta_y", "scroll_y_before", "scroll_y_after", "actual_delta_y")
-                    )
-                event = {
-                    "step": step_count + 1,
-                    "tool": "browser",
-                    "action": browser_action,
-                    "ok": confirmed,
-                    "url": browser_result.get("url"),
-                    "title": browser_result.get("title"),
-                    "error": browser_result.get("error"),
-                }
-                if browser_action == "inspect" and confirmed:
-                    event["elements"] = browser_result.get("elements", [])[:80]
-                if browser_action == "scroll" and confirmed:
-                    event["scroll"] = {
-                        key: browser_result.get(key)
-                        for key in (
-                            "requested_delta_y", "scroll_y_before", "scroll_y_after",
-                            "actual_delta_y", "scrolled", "visible_text",
-                        )
-                    }
-                event["browser_evidence"] = {
-                    "url": browser_result.get("url"),
-                    "title": browser_result.get("title"),
-                    "requested_delta_y": browser_result.get("requested_delta_y"),
-                    "scroll_y_before": browser_result.get("scroll_y_before"),
-                    "scroll_y_after": browser_result.get("scroll_y_after"),
-                    "actual_delta_y": browser_result.get("actual_delta_y"),
-                    "scrolled": browser_result.get("scrolled"),
-                    "visible_text": str(browser_result.get("visible_text") or "")[:1200],
-                    "elements": browser_result.get("elements", [])[:12]
-                    if isinstance(browser_result.get("elements"), list) else [],
-                }
-                events.append(event)
-                step_count += 1
-                if not confirmed:
-                    error_text = browser_result.get("error") or (
-                        "O serviço não retornou as evidências obrigatórias para esta ação."
-                    )
-                    return (
-                        "❌ **A navegação real no Chromium foi interrompida.** "
-                        f"Ação: '{browser_action}'. Erro: {error_text} "
-                        "Nenhuma extração HTTP foi usada como substituta."
-                    ), {"model": active_model_name, "browser_error": error_text}
-                if browser_action in required_browser_steps:
-                    completed_browser_steps.add(browser_action)
-                if browser_action == "open":
-                    browser_evidence.append({
-                        "action": "open",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "http_status": browser_result.get("status"),
-                    })
-                elif browser_action == "inspect":
-                    browser_evidence.append({
-                        "action": "inspect",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "visible_elements_count": len(browser_result.get("elements", [])),
-                        "elements": browser_result.get("elements", [])[:80],
-                    })
-                elif browser_action == "scroll":
-                    browser_evidence.append({
-                        "action": "scroll",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "requested_delta_y": browser_result.get("requested_delta_y"),
-                        "scroll_y_before": browser_result.get("scroll_y_before"),
-                        "scroll_y_after": browser_result.get("scroll_y_after"),
-                        "actual_delta_y": browser_result.get("actual_delta_y"),
-                        "scrolled": browser_result.get("scrolled"),
-                        "visible_text": browser_result.get("visible_text", ""),
-                    })
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "A sequência obrigatória do Chromium já foi executada pelo backend. "
-                    "Não repita open, inspect ou scroll. Interprete exclusivamente as evidências "
-                    "registradas na próxima mensagem; não substitua navegação por web_fetch nem "
-                    "afirme ações que não constem nas evidências."
-                ),
-            })
-            loop_messages.append({
-                "role": "user",
-                "content": (
-                    "Evidências verificadas da execução real no Chromium:\n"
-                    + json.dumps(browser_evidence, ensure_ascii=False)
-                    + "\nProduza uma análise objetiva baseada nessas evidências. "
-                    "Informe explicitamente o scrollY inicial/final e o deslocamento real quando houver rolagem."
-                ),
-            })
+        )
+        if browser_preparation is not None:
+            return browser_preparation.reply, browser_preparation.data
 
         malformed_tool_retries = 0
         document_content_attempts = 0
