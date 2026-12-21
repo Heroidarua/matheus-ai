@@ -40,8 +40,8 @@ class AgentToolContext:
     emit_file: Callable[..., Any]
     is_terminal_tool_call_authorized: Callable[..., Any]
     terminal_required: bool
-    increment_terminal_calls: Callable[[], None]
-    terminal_calls_this_run: int
+    get_terminal_calls_this_run: Callable[[], int]
+    get_terminal_calls_total: Callable[[], int]
     emit_event: Callable[..., Any]
     redact_terminal_preview: Callable[..., str]
     run_terminal_command: Callable[..., Any]
