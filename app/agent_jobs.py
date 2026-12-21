@@ -547,3 +547,26 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
         return "cancellation_requested"
     finally:
         conn.close()
+
+
+def requeue_paused_job(owner_id: str, job_id: str, state: dict[str, Any]) -> bool:
+    """Requeue a paused job only when no side-effect outcome is uncertain."""
+    clean = _clean_state(state)
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para retomar tarefas.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET status='queued',state=%s::jsonb,worker_id=NULL,
+                           lease_until=NULL,heartbeat_at=NULL,updated_at=NOW()
+                       WHERE id=%s AND owner_id=%s AND status='paused'
+                         AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb""",
+                    (json.dumps(clean, ensure_ascii=False), job_id, owner_id),
+                )
+                return cur.rowcount == 1
+    finally:
+        conn.close()
