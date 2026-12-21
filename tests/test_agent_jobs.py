@@ -132,3 +132,52 @@ def test_worker_checkpoint_rejects_queued_status(monkeypatch):
         agent_jobs.save_worker_checkpoint(
             "owner-1", "job-1", "worker-a", "Tarefa", "queued", {},
         )
+
+
+class _FetchCursor(_FakeCursor):
+    def __init__(self, row=None):
+        super().__init__(1 if row else 0)
+        self.row = row
+
+    def fetchone(self):
+        return self.row
+
+
+class _FetchConnection(_FakeConnection):
+    def __init__(self, row=None):
+        super().__init__(1 if row else 0)
+        self.cursor_instance = _FetchCursor(row)
+
+
+def test_get_job_is_scoped_to_owner_and_requires_durable_database(monkeypatch):
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc)
+    row = ("job-1", "Tarefa", "running", {"step_count": 2}, now, now,
+           "worker-a", now, now, 1)
+    conn = _FetchConnection(row)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    job = agent_jobs.get_job("owner-1", "job-1")
+    assert job["id"] == "job-1"
+    assert job["state"]["step_count"] == 2
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "WHERE id=%s AND owner_id=%s" in sql
+    assert params == ("job-1", "owner-1")
+    assert conn.closed
+
+
+@pytest.mark.parametrize(
+    "row,expected",
+    [(("cancelled",), "cancelled"),
+     (("running",), "cancellation_requested"),
+     (None, "not_found_or_finished")],
+)
+def test_job_cancellation_is_owner_scoped_and_cooperative(monkeypatch, row, expected):
+    conn = _FetchConnection(row)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    result = agent_jobs.request_job_cancellation("owner-1", "job-1")
+    assert result == expected
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "WHERE id=%s AND owner_id=%s" in sql
+    assert "cancel_requested" in sql
+    assert params == ("job-1", "owner-1")
+    assert conn.closed
