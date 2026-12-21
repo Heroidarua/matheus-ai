@@ -2584,6 +2584,53 @@ const history = [];
           );
           const finalFiles = Array.isArray(jobResult?.generated_files) ? jobResult.generated_files : [];
           pending.replaceChildren(renderMarkdown(finalReply, finalFiles));
+          if (jobResult?.status === 'paused' && jobResult?.pending_tool) {
+            const pendingToolName = String(jobResult.pending_tool.name || 'ferramenta');
+            const reconcileNote = document.createElement('p');
+            reconcileNote.textContent = 'A ferramenta ' + pendingToolName + ' pode ter executado a ação antes da perda de conexão. Confira o estado no destino antes de confirmar.';
+            reconcileNote.style.marginTop = '12px';
+            pending.appendChild(reconcileNote);
+            const reconcileActions = document.createElement('div');
+            reconcileActions.style.display = 'flex';
+            reconcileActions.style.flexWrap = 'wrap';
+            reconcileActions.style.gap = '8px';
+            const makeReconcileButton = (label, outcome) => {
+              const button = document.createElement('button');
+              button.type = 'button';
+              button.textContent = label;
+              button.style.fontSize = '12px';
+              button.style.padding = '9px 12px';
+              button.addEventListener('click', async () => {
+                button.disabled = true;
+                try {
+                  const reconcileResponse = await fetch('/api/agent/jobs/' + encodeURIComponent(jobId) + '/reconcile', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                      outcome,
+                      details: 'Confirmei manualmente o estado da ação no destino antes de liberar a retomada.'
+                    })
+                  });
+                  const reconcileData = await reconcileResponse.json().catch(() => ({}));
+                  if (!reconcileResponse.ok) throw new Error(reconcileData.detail || 'Não foi possível reconciliar a ação.');
+                  reconcileActions.remove();
+                  reconcileNote.textContent = 'Confirmação registrada. A tarefa voltou à fila persistente. Envie "continuar" para acompanhar a retomada.';
+                  chatTranscript.push({ role: 'assistant', text: reconcileNote.textContent });
+                  persistCurrentConversation();
+                } catch (error) {
+                  button.disabled = false;
+                  reconcileNote.textContent = error.message || 'Falha ao reconciliar a ação.';
+                }
+              });
+              return button;
+            };
+            reconcileActions.append(
+              makeReconcileButton('Confirmo que foi concluída', 'completed'),
+              makeReconcileButton('Confirmo que não foi executada', 'not_executed')
+            );
+            pending.appendChild(reconcileActions);
+          }
           history.push({ role: 'assistant', content: finalReply });
           while (history.length > 12) history.shift();
           chatTranscript.push({ role: 'assistant', text: finalReply });
