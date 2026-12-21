@@ -253,14 +253,14 @@ def build_agent_job_runner():
         def redact_terminal_preview(value: Any) -> str:
             text_value = str(value or "")
             text_value = main.re.sub(
-                r"(?i)(authorization\\s*[:=]\\s*bearer\\s+)[^\\s,;]+",
-                r"\\1[REDACTED]", text_value,
+                r"(?i)(authorization\s*[:=]\s*bearer\s+)[^\s,;]+",
+                r"\1[REDACTED]", text_value,
             )
             text_value = main.re.sub(
-                r"(?i)(\\b(?:api[_-]?key|access[_-]?token|token|secret|password|passwd)\\b\\s*[:=]\\s*)[^\\s,;]+",
-                r"\\1[REDACTED]", text_value,
+                r"(?i)(\b(?:api[_-]?key|access[_-]?token|token|secret|password|passwd)\b\s*[:=]\s*)[^\s,;]+",
+                r"\1[REDACTED]", text_value,
             )
-            text_value = main.re.sub(r"(?i)\\b(sk-[a-z0-9_-]{12,})\\b", "[REDACTED]", text_value)
+            text_value = main.re.sub(r"(?i)\b(sk-[a-z0-9_-]{12,})\b", "[REDACTED]", text_value)
             return text_value[:10000]
 
         async def forward_terminal_event(event: dict[str, Any]) -> None:
