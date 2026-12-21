@@ -3357,13 +3357,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
 
         async def execute_runtime_tool(name, args, assistant_content, turn_data):
-            nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
+            nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run, pause_reason
             state = {
                 "pending_tool": pending_tool,
                 "step_count": step_count,
                 "terminal_calls_total": terminal_calls_total,
                 "terminal_calls_this_run": terminal_calls_this_run,
                 "generated_files": generated_files,
+                "pause_reason": pause_reason,
             }
             result = await execute_agent_tool_call(
                 AgentToolCallContext(
@@ -3389,6 +3390,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             step_count = state["step_count"]
             terminal_calls_total = state["terminal_calls_total"]
             terminal_calls_this_run = state["terminal_calls_this_run"]
+            pause_reason = str(state.get("pause_reason") or pause_reason)
             if result is None:
                 return True, "", {}
             return False, result.reply, result.data
