@@ -457,6 +457,21 @@ def build_agent_job_runner():
             nonlocal step_count
             step_count += 1
 
+        async def checkpointed_browser_action(browser_id, action, **arguments):
+            nonlocal pending_tool
+            pending_tool = {
+                "name": "browser",
+                "args": {"action": action, **arguments},
+            }
+            await persist_job("running")
+            result = await main.tool_browser_action(
+                browser_id, action=action, **arguments
+            )
+            if not (isinstance(result, dict) and result.get("uncertain")):
+                pending_tool = None
+                await persist_job("running")
+            return result
+
         browser_result = await prepare_required_browser_execution(
             AgentBrowserRuntimeContext(
                 task=task,
@@ -472,7 +487,7 @@ def build_agent_job_runner():
                 loop_status=loop_status,
                 browser_session_id=browser_session_id,
                 browser_task_plan=main.browser_task_plan,
-                browser_action=main.tool_browser_action,
+                browser_action=checkpointed_browser_action,
                 stop_if_cancelled=stop_if_cancelled,
             )
         )
