@@ -135,10 +135,28 @@ def save_job(
                     )
                 else:
                     cur.execute(
-                        """UPDATE ada_m_agent_jobs SET task=%s,status=%s,state=%s::jsonb,
-                           updated_at=NOW() WHERE id=%s AND owner_id=%s""",
+                        """UPDATE ada_m_agent_jobs
+                           SET task=%s,
+                               status=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN 'cancelled' ELSE %s END,
+                               state=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN jsonb_set(%s::jsonb,'{cancel_requested}','true'::jsonb,true)
+                                 ELSE %s::jsonb END,
+                               worker_id=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE worker_id END,
+                               lease_until=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE lease_until END,
+                               heartbeat_at=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE heartbeat_at END,
+                               updated_at=NOW()
+                           WHERE id=%s AND owner_id=%s""",
                         (_sanitize(task), status, json.dumps(clean, ensure_ascii=False),
-                         job_id, owner_id),
+                         json.dumps(clean, ensure_ascii=False), job_id, owner_id),
                     )
                     if cur.rowcount == 0:
                         cur.execute(
@@ -453,7 +471,7 @@ def is_job_cancellation_requested(owner_id: str, job_id: str) -> bool:
                 cur.execute(
                     """SELECT COALESCE(state->'cancel_requested','false'::jsonb) = 'true'::jsonb
                        FROM ada_m_agent_jobs
-                       WHERE id=%s AND owner_id=%s AND status='running' LIMIT 1""",
+                       WHERE id=%s AND owner_id=%s AND status IN ('running','cancelled') LIMIT 1""",
                     (job_id, owner_id),
                 )
                 row = cur.fetchone()
