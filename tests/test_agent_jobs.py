@@ -202,3 +202,18 @@ def test_job_cancellation_flag_requires_durable_database(monkeypatch):
     monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: None)
     with pytest.raises(RuntimeError, match="PostgreSQL persistente"):
         agent_jobs.is_job_cancellation_requested("owner-1", "job-1")
+
+
+@pytest.mark.parametrize("rowcount,expected", [(1, True), (0, False)])
+def test_finalize_job_cancellation_requires_existing_signal(monkeypatch, rowcount, expected):
+    conn = _FakeConnection(rowcount)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    result = agent_jobs.finalize_job_cancellation(
+        "owner-1", "job-1", "Tarefa", {"cancel_requested": True, "step_count": 3},
+    )
+    assert result is expected
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "status='running'" in sql
+    assert "state->'cancel_requested'='true'::jsonb" in sql
+    assert params[2:] == ("job-1", "owner-1")
+    assert conn.closed
