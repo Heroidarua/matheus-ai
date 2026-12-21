@@ -125,7 +125,11 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "step": ctx.get_step_count(), "tool": "create_file", "ok": False,
                 "file_name": name, "error": type(file_error).__name__,
             })
-            return {"ok": False, "error": str(file_error)[:400]}
+            return {
+                "ok": False,
+                "uncertain": not isinstance(file_error, (ValueError, TypeError)),
+                "error": str(file_error)[:400],
+            }
 
     async def execute_terminal(command: str, **_ignored: Any) -> dict[str, Any]:
         if not ctx.is_terminal_tool_call_authorized(
