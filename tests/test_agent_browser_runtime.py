@@ -13,6 +13,7 @@ def make_context(*, required=("open", "inspect"), resume=False, plan=None, actio
     events = []
     messages = []
     completed = set()
+    step_count = [0]
     async def default_action(session, **kwargs):
         calls.append((session, kwargs))
         name = kwargs.get("action")
@@ -31,7 +32,10 @@ def make_context(*, required=("open", "inspect"), resume=False, plan=None, actio
         return False
     ctx = AgentBrowserRuntimeContext(
         task="open example.com", session_id="session-1", active_model_name="test-model",
-        required_steps=required, resume=resume, step_count=0, completed_steps=completed,
+        required_steps=required, resume=resume,
+        get_step_count=lambda: step_count[0],
+        increment_step_count=lambda: step_count.__setitem__(0, step_count[0] + 1),
+        completed_steps=completed,
         events=events, messages=messages, loop_status={}, browser_session_id="browser-1",
         browser_task_plan=plan or (lambda _task: ("https://example.com", None)),
         browser_action=action or default_action, stop_if_cancelled=stop or no_cancel,
@@ -48,6 +52,7 @@ async def test_required_browser_sequence_records_verified_evidence():
     result = await prepare_required_browser_execution(ctx)
     assert result is None
     assert [kwargs["action"] for _, kwargs in calls] == ["open", "inspect", "scroll", "inspect"]
+    assert {session for session, _ in calls} == {"browser-1"}
     assert [event["action"] for event in events] == ["open", "inspect", "scroll", "inspect"]
     assert completed == {"open", "inspect", "scroll"}
     assert len(messages) == 2
