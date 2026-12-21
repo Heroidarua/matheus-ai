@@ -414,6 +414,7 @@ def build_agent_job_runner():
                 "terminal_calls_total": terminal_calls_total,
                 "terminal_calls_this_run": terminal_calls_this_run,
                 "generated_files": generated_files,
+                "pause_reason": pause_reason,
             }
             async def persist_tool_job(status: str) -> None:
                 nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
@@ -421,6 +422,7 @@ def build_agent_job_runner():
                 step_count = state["step_count"]
                 terminal_calls_total = state["terminal_calls_total"]
                 terminal_calls_this_run = state["terminal_calls_this_run"]
+                pause_reason = str(state.get("pause_reason") or pause_reason)
                 await persist_job(status)
 
             result = await execute_agent_tool_call(
