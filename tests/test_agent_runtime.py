@@ -330,6 +330,21 @@ def test_required_browser_actions_recognize_form_interactions_without_browser_wo
     assert required_browser_actions(message) == expected
 
 
+def test_required_browser_actions_ignores_negated_click_instruction():
+    message = (
+        "Abra https://www.selenium.dev/selenium/web/web-form.html. "
+        "Depois inspecione os campos e preencha my-text. Não clique em Submit."
+    )
+    assert required_browser_actions(message) == ("open", "inspect", "fill")
+
+
+def test_required_browser_actions_keeps_explicit_click_even_if_another_click_is_negated():
+    message = (
+        "Abra https://example.com, clique no campo de busca e não clique no botão enviar."
+    )
+    assert required_browser_actions(message) == ("open", "inspect", "click")
+
+
 def test_required_browser_actions_does_not_force_browser_for_general_questions():
     assert required_browser_actions("O que é um navegador?") == ()
 
