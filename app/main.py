@@ -3487,7 +3487,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
-        async def execute_generate_image(prompt: str, style: str) -> dict[str, Any]:
+        async def execute_generate_image(prompt: str, style: str, **_ignored: Any) -> dict[str, Any]:
             loop_status["status"] = "Gerando imagem…"
             try:
                 image_result = await generate_image_for_agent(
@@ -3515,7 +3515,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 })
                 return {"ok": False, "error": str(image_error.detail)[:400]}
 
-        async def execute_web_search(query: str, limit: int) -> dict[str, Any]:
+        async def execute_web_search(query: str, limit: int, **_ignored: Any) -> dict[str, Any]:
             loop_status["status"] = "Pesquisando…"
             result = await tool_web_search(query, limit)
             known_urls = {item.get("url") for item in sources}
@@ -3525,7 +3525,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     known_urls.add(item.get("url"))
             return result
 
-        async def execute_spiderfoot_scan(target: str) -> dict[str, Any]:
+        async def execute_spiderfoot_scan(target: str, **_ignored: Any) -> dict[str, Any]:
             requested_target = extract_spiderfoot_target(str(job_task))
             if (
                 not is_authorized_spiderfoot_request(str(job_task))
@@ -3545,7 +3545,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             })
             return result
 
-        def execute_calculate(expression: str) -> dict[str, Any]:
+        def execute_calculate(expression: str, **_ignored: Any) -> dict[str, Any]:
             loop_status["status"] = "Calculando…"
             return {"ok": True, "result": calcular_seguro(expression)}
 
@@ -3581,7 +3581,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     }
             return result
 
-        async def execute_create_file(name: str, content: str) -> dict[str, Any]:
+        async def execute_create_file(name: str, content: str, **_ignored: Any) -> dict[str, Any]:
             loop_status["status"] = "Gerando arquivo para download…"
             try:
                 file_metadata = await asyncio.to_thread(
@@ -3601,7 +3601,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 })
                 return {"ok": False, "error": str(file_error)[:400]}
 
-        async def execute_terminal(command: str) -> dict[str, Any]:
+        async def execute_terminal(command: str, **_ignored: Any) -> dict[str, Any]:
             nonlocal terminal_calls
             if not is_terminal_tool_call_authorized(
                 str(job_task), command, terminal_required=terminal_required
@@ -3631,7 +3631,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
             return result
 
-        async def execute_web_fetch(url: str) -> dict[str, Any]:
+        async def execute_web_fetch(url: str, **_ignored: Any) -> dict[str, Any]:
             if len(fetched_urls) >= WEB_MAX_FETCHES:
                 return {"ok": False, "error": "Limite de 5 páginas lidas nesta pergunta atingido"}
             loop_status["status"] = "Lendo a página…"
