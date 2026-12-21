@@ -152,7 +152,7 @@ def build_agent_job_runner():
             job_id=job_id,
             task=task,
             saved_state=saved,
-            resume=bool(saved.get("resume", False)),
+            resume=bool(saved.get("resume", False) or saved.get("step_count") or saved.get("events")),
             required_browser_steps=main.required_browser_actions(task),
         )
         step_count = execution.step_count
@@ -307,7 +307,12 @@ def build_agent_job_runner():
         handlers = build_agent_tool_handlers(tool_context)
         # The HTTP chat can stream binary image data to an active browser. A
         # background worker has no such channel, so it must not claim delivery.
-        handlers.pop("generate_image", None)
+        async def unavailable_background_image(*_args, **_kwargs):
+            return {
+                "ok": False,
+                "error": "A geração de imagem ainda exige uma conversa ativa para entregar o arquivo visual. Nenhuma imagem foi gerada.",
+            }
+        handlers["generate_image"] = unavailable_background_image
         tool_executor = AgentToolExecutor(handlers)
 
         async def resolve_no_tool(turn_result):
@@ -331,6 +336,18 @@ def build_agent_job_runner():
                 nonlocal step_count
                 step_count = value
 
+            async def persist_no_tool_job(status: str) -> None:
+                nonlocal browser_recovery_attempts, document_content_attempts
+                nonlocal file_content_fallback_attempts, malformed_tool_retries
+                nonlocal step_count, pause_reason
+                browser_recovery_attempts = state["browser_recovery_attempts"]
+                document_content_attempts = state["document_content_attempts"]
+                file_content_fallback_attempts = state["file_content_fallback_attempts"]
+                malformed_tool_retries = state["malformed_tool_retries"]
+                step_count = state["step_count"]
+                pause_reason = state["pause_reason"]
+                await persist_job(status)
+
             resolved = await resolve_agent_no_tool_call(
                 AgentNoToolCallContext(
                     task=task,
@@ -348,7 +365,7 @@ def build_agent_job_runner():
                     terminal_required=terminal_required,
                     terminal_calls_this_run=terminal_calls_this_run,
                     recovery_max_attempts=main.TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
-                    persist_job=persist_job,
+                    persist_job=persist_no_tool_job,
                     create_generated_file=main.create_generated_file,
                     publish_generated_file=lambda item: emit_event({"event": "files", "files": [item]}),
                     publish_progress=emit_event,
@@ -378,6 +395,14 @@ def build_agent_job_runner():
                 "terminal_calls_this_run": terminal_calls_this_run,
                 "generated_files": generated_files,
             }
+            async def persist_tool_job(status: str) -> None:
+                nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
+                pending_tool = state["pending_tool"]
+                step_count = state["step_count"]
+                terminal_calls_total = state["terminal_calls_total"]
+                terminal_calls_this_run = state["terminal_calls_this_run"]
+                await persist_job(status)
+
             result = await execute_agent_tool_call(
                 AgentToolCallContext(
                     task=task,
@@ -387,7 +412,7 @@ def build_agent_job_runner():
                     state=state,
                     data=turn_data,
                     executor=tool_executor,
-                    persist_job=persist_job,
+                    persist_job=persist_tool_job,
                     stop_if_cancelled=stop_if_cancelled,
                     publish_progress=emit_event,
                     is_file_creation_request=main.is_file_creation_request,
