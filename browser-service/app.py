@@ -513,9 +513,21 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                 editable = target_info["tag"] in {"input", "textarea"} or target_info["contenteditable"]
                 if not editable or target_info["disabled"] or target_info["read_only"]:
                     raise HTTPException(status_code=422, detail={"message": "O alvo selecionado não é um campo editável.", "target": target_info, "hint": "Execute inspect e use fill_index de fillable_elements ou um seletor específico."})
-                await target.fill(payload.text or "")
-                logger.info("browser_fill_complete request_id=%s target=%s", request_id, target_info)
-                return await attach_captcha_status(page, {"ok": True, "filled": True, "selector": payload.selector, "target": target_info})
+                expected_text = payload.text or ""
+                await target.fill(expected_text)
+                actual_text = await target.evaluate("""el => el.isContentEditable ? (el.innerText || el.textContent || "") : (el.value || "")""")
+                value_confirmed = actual_text == expected_text
+                logger.info("browser_fill_complete request_id=%s target=%s value_confirmed=%s", request_id, target_info, value_confirmed)
+                if not value_confirmed:
+                    return await attach_captcha_status(page, {
+                        "ok": False, "filled": False, "value_confirmed": False,
+                        "error": "O Chromium não confirmou que o campo recebeu exatamente o texto solicitado.",
+                        "target": target_info,
+                    })
+                return await attach_captcha_status(page, {
+                    "ok": True, "filled": True, "value_confirmed": True,
+                    "selector": payload.selector, "target": target_info,
+                })
             if payload.action == "select":
                 if (not payload.selector and payload.index is None) or payload.value is None:
                     raise HTTPException(status_code=400, detail="A ação select exige selector ou index e value.")
