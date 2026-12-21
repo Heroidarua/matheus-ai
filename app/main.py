@@ -50,6 +50,7 @@ from app.companion import (
 )
 from app.agent_model_client import AgentModelClient
 from app.agent_runner import request_agent_turn
+from app.agent_runtime_loop import AgentRuntimeLoopContext, run_agent_runtime_loop
 from app.agent_finalization import AgentFinalizationContext, finalize_agent_runtime_turn
 from app.agent_no_tool_call import AgentNoToolCallContext, resolve_agent_no_tool_call
 from app.agent_browser_runtime import (
@@ -3288,132 +3289,119 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
                 return await _model_post(client, messages, use_tools)
 
-        while True:
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            turn += 1
-            # Se ainda há ações de navegador exigidas pelo pedido, não reserve
-            # a última rodada para texto: ela também precisa poder executar a ferramenta.
-            browser_steps_pending = set(required_browser_steps) - completed_browser_steps
-            file_content_only_mode = (
-                file_content_fallback_attempts > 0
-                and not document_download_requested
-                and not generated_files
-                and (
-                    is_file_creation_request(str(job_task))
-                    or is_document_download_request(str(job_task))
+        async def resolve_runtime_no_tool(turn_result):
+            nonlocal browser_recovery_attempts, document_content_attempts
+            nonlocal file_content_fallback_attempts, malformed_tool_retries
+            nonlocal step_count, pause_reason
+            def set_pause_reason(value: str) -> None:
+                nonlocal pause_reason
+                pause_reason = value
+            def set_step_count(value: int) -> None:
+                nonlocal step_count
+                step_count = value
+            state = {
+                "browser_recovery_attempts": browser_recovery_attempts,
+                "document_content_attempts": document_content_attempts,
+                "file_content_fallback_attempts": file_content_fallback_attempts,
+                "malformed_tool_retries": malformed_tool_retries,
+                "step_count": step_count,
+                "pause_reason": pause_reason,
+            }
+            resolved = await resolve_agent_no_tool_call(
+                AgentNoToolCallContext(
+                    task=str(job_task),
+                    content=str(turn_result.content or ""),
+                    data=turn_result.data,
+                    messages=loop_messages,
+                    state=state,
+                    required_browser_steps=list(required_browser_steps),
+                    completed_browser_steps=completed_browser_steps,
+                    generated_files=generated_files,
+                    events=events,
+                    session_id=session_id,
+                    job_id=job_id,
+                    document_download_requested=document_download_requested,
+                    terminal_required=terminal_required,
+                    terminal_calls_this_run=terminal_calls_this_run,
+                    recovery_max_attempts=TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
+                    persist_job=persist_job,
+                    create_generated_file=create_generated_file,
+                    publish_generated_file=publish_generated_file,
+                    publish_progress=publish_terminal_preview,
+                    extract_document_content=extract_generated_document_content,
+                    is_substantive_document_content=is_substantive_document_content,
+                    is_file_creation_request=is_file_creation_request,
+                    is_document_download_request=is_document_download_request,
+                    looks_like_tool_call=looks_like_tool_call,
+                    set_pause_reason=set_pause_reason,
+                    set_step_count=set_step_count,
                 )
             )
-            # Depois de uma chamada create_file inválida, desative as ferramentas
-            # na rodada de recuperação para obrigar o modelo a entregar texto puro.
-            use_tools = not file_content_only_mode
-            loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
-            turn_result = await request_agent_turn(
-                request_web_turn, loop_messages, use_tools=use_tools,
-                parse_tool_call=parse_tool_call,
-            )
-            data = turn_result.data
-            content_out = turn_result.content
-            call = turn_result.tool_call
-            # File creation is a side effect: accept it only when the original task explicitly requests a file.
-            if call and call[0] == "create_file" and not (
-                is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task))
-            ):
-                print("[webloop] rejected unsolicited create_file call for a non-file task")
-                call = None
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            if not call:
-                def _set_agent_pause_reason(value: str) -> None:
-                    nonlocal pause_reason
-                    pause_reason = value
+            browser_recovery_attempts = state["browser_recovery_attempts"]
+            document_content_attempts = state["document_content_attempts"]
+            file_content_fallback_attempts = state["file_content_fallback_attempts"]
+            malformed_tool_retries = state["malformed_tool_retries"]
+            step_count = state["step_count"]
+            pause_reason = state["pause_reason"]
+            return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
 
-                def _set_agent_step_count(value: int) -> None:
-                    nonlocal step_count
-                    step_count = value
-
-                no_tool_state = {
-                    "browser_recovery_attempts": browser_recovery_attempts,
-                    "document_content_attempts": document_content_attempts,
-                    "file_content_fallback_attempts": file_content_fallback_attempts,
-                    "malformed_tool_retries": malformed_tool_retries,
-                    "step_count": step_count,
-                    "pause_reason": pause_reason,
-                }
-                no_tool_result = await resolve_agent_no_tool_call(
-                    AgentNoToolCallContext(
-                        task=str(job_task),
-                        content=str(content_out or ""),
-                        data=data,
-                        messages=loop_messages,
-                        state=no_tool_state,
-                        required_browser_steps=list(required_browser_steps),
-                        completed_browser_steps=completed_browser_steps,
-                        generated_files=generated_files,
-                        events=events,
-                        session_id=session_id,
-                        job_id=job_id,
-                        document_download_requested=document_download_requested,
-                        terminal_required=terminal_required,
-                        terminal_calls_this_run=terminal_calls_this_run,
-                        recovery_max_attempts=TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
-                        persist_job=persist_job,
-                        create_generated_file=create_generated_file,
-                        publish_generated_file=publish_generated_file,
-                        publish_progress=publish_terminal_preview,
-                        extract_document_content=extract_generated_document_content,
-                        is_substantive_document_content=is_substantive_document_content,
-                        is_file_creation_request=is_file_creation_request,
-                        is_document_download_request=is_document_download_request,
-                        looks_like_tool_call=looks_like_tool_call,
-                        set_pause_reason=lambda value: _set_agent_pause_reason(value),
-                        set_step_count=lambda value: _set_agent_step_count(value),
-                    )
-                )
-                browser_recovery_attempts = no_tool_state["browser_recovery_attempts"]
-                document_content_attempts = no_tool_state["document_content_attempts"]
-                file_content_fallback_attempts = no_tool_state["file_content_fallback_attempts"]
-                malformed_tool_retries = no_tool_state["malformed_tool_retries"]
-                step_count = no_tool_state["step_count"]
-                pause_reason = no_tool_state["pause_reason"]
-                if no_tool_result.continue_loop:
-                    continue
-                return no_tool_result.reply, no_tool_result.data or data
-
-            name, args = call
-            tool_call_state = {
+        async def execute_runtime_tool(name, args, assistant_content):
+            nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
+            state = {
                 "pending_tool": pending_tool,
                 "step_count": step_count,
                 "terminal_calls_total": terminal_calls_total,
                 "terminal_calls_this_run": terminal_calls_this_run,
                 "generated_files": generated_files,
             }
-            tool_call_result = await execute_agent_tool_call(
+            result = await execute_agent_tool_call(
                 AgentToolCallContext(
                     task=job_task,
                     model_name=active_model_name,
                     messages=loop_messages,
                     events=events,
-                    state=tool_call_state,
-                    data=data,
+                    state=state,
+                    data={},
                     executor=tool_executor,
                     persist_job=persist_job,
                     stop_if_cancelled=stop_if_cancelled,
                     publish_progress=publish_terminal_preview,
                     is_file_creation_request=is_file_creation_request,
                     is_document_download_request=is_document_download_request,
-                    log=lambda message: print(f"[webloop] turn={turn} {message}"),
+                    log=lambda message: print(f"[webloop] turn={runtime_turn} {message}"),
                 ),
                 name,
                 args,
-                content_out,
+                assistant_content,
             )
-            pending_tool = tool_call_state["pending_tool"]
-            step_count = tool_call_state["step_count"]
-            terminal_calls_total = tool_call_state["terminal_calls_total"]
-            terminal_calls_this_run = tool_call_state["terminal_calls_this_run"]
-            if tool_call_result is not None:
-                return tool_call_result.reply, tool_call_result.data
+            pending_tool = state["pending_tool"]
+            step_count = state["step_count"]
+            terminal_calls_total = state["terminal_calls_total"]
+            terminal_calls_this_run = state["terminal_calls_this_run"]
+            if result is None:
+                return True, "", {}
+            return False, result.reply, result.data
+
+        runtime_turn = 0
+        runtime_result = await run_agent_runtime_loop(
+            AgentRuntimeLoopContext(
+                task=str(job_task),
+                messages=loop_messages,
+                request_turn=request_web_turn,
+                parse_tool_call=parse_tool_call,
+                stop_requested=stop_if_cancelled,
+                resolve_no_tool_call=resolve_runtime_no_tool,
+                execute_tool_call=execute_runtime_tool,
+                is_file_creation_request=is_file_creation_request,
+                is_document_download_request=is_document_download_request,
+                has_generated_files=lambda: bool(generated_files),
+                has_file_content_fallback=lambda: file_content_fallback_attempts > 0,
+                set_status=lambda value: loop_status.__setitem__("status", value),
+                on_turn=lambda value: globals().update() if False else None,
+                model_name=active_model_name,
+            )
+        )
+        return runtime_result.reply, runtime_result.data
 
         async def request_final_turn(messages, use_tools):
             async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
