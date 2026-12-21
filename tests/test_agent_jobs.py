@@ -124,6 +124,19 @@ def test_worker_checkpoint_requires_current_lease_owner(monkeypatch, rowcount, e
     assert conn.closed
 
 
+@pytest.mark.parametrize("rowcount,expected", [(1, True), (0, False)])
+def test_worker_heartbeat_cannot_revive_an_expired_lease(monkeypatch, rowcount, expected):
+    conn = _FakeConnection(rowcount)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    result = agent_jobs.heartbeat_job("job-1", "worker-a", lease_seconds=45)
+    assert result is expected
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "status='running' AND worker_id=%s" in sql
+    assert "lease_until > NOW()" in sql
+    assert params == (45, "job-1", "worker-a")
+    assert conn.closed
+
+
 def test_worker_checkpoint_rejects_queued_status(monkeypatch):
     def unexpected_db(**kwargs):
         pytest.fail("Não deve abrir o banco para status inválido")
