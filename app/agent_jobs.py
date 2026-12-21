@@ -95,7 +95,7 @@ def save_job(
     *,
     create: bool = False,
 ) -> None:
-    if status not in {"running", "paused", "completed", "budget_exhausted", "failed"}:
+    if status not in {"queued", "running", "paused", "completed", "budget_exhausted", "failed", "cancelled"}:
         raise ValueError("Status de tarefa inválido.")
     clean = _clean_state(state)
     volatile_item = {
@@ -216,3 +216,183 @@ def is_agent_continuation_request(message: str) -> bool:
         r"pode continuar|prossiga|siga em frente)(?: por favor)?[.! ]*",
         text,
     ))
+
+
+# Durable worker queue -------------------------------------------------------
+# Existing chat requests still use create_job/save_job. The autonomous worker
+# consumes only jobs explicitly inserted as "queued"; legacy "running" jobs
+# are never stolen while an HTTP request may still own their execution.
+_WORKER_LEASE_SECONDS = 90
+
+
+def enqueue_job(owner_id: str, task: str, state: dict[str, Any] | None = None) -> str:
+    """Create a durable job that can be claimed by an independent worker."""
+    job_id = uuid.uuid4().hex
+    clean = _clean_state(state or {})
+    conn = _db()
+    if conn is None:
+        item = {
+            "id": job_id, "owner_id": owner_id, "task": _sanitize(task),
+            "status": "queued", "state": clean,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+            "attempts": 0, "worker_id": None,
+        }
+        items = _VOLATILE.setdefault(owner_id, [])
+        items.append(item)
+        del items[:-30]
+        return job_id
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """INSERT INTO ada_m_agent_jobs(id,owner_id,task,status,state)
+                       VALUES(%s,%s,%s,'queued',%s::jsonb)""",
+                    (job_id, owner_id, _sanitize(task),
+                     json.dumps(clean, ensure_ascii=False)),
+                )
+        return job_id
+    finally:
+        conn.close()
+
+
+def claim_next_job(worker_id: str, lease_seconds: int = _WORKER_LEASE_SECONDS) -> dict[str, Any] | None:
+    """Atomically reserve one queued job; safe with multiple worker processes."""
+    worker_id = str(worker_id or "").strip()[:128]
+    if not worker_id:
+        raise ValueError("worker_id é obrigatório")
+    lease_seconds = min(max(int(lease_seconds), 15), 600)
+    conn = _db()
+    if conn is None:
+        candidates = [
+            item for items in _VOLATILE.values() for item in items
+            if item.get("status") == "queued"
+        ]
+        if not candidates:
+            return None
+        item = min(candidates, key=lambda x: x.get("updated_at", ""))
+        item["status"] = "running"
+        item["worker_id"] = worker_id
+        item["attempts"] = int(item.get("attempts", 0)) + 1
+        item["lease_until"] = datetime.now(timezone.utc).timestamp() + lease_seconds
+        item["updated_at"] = datetime.now(timezone.utc).isoformat()
+        return dict(item)
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """WITH candidate AS (
+                         SELECT id FROM ada_m_agent_jobs
+                         WHERE status='queued'
+                         ORDER BY created_at ASC
+                         FOR UPDATE SKIP LOCKED LIMIT 1
+                       )
+                       UPDATE ada_m_agent_jobs AS job
+                       SET status='running', worker_id=%s,
+                           lease_until=NOW() + (%s * INTERVAL '1 second'),
+                           heartbeat_at=NOW(), attempts=job.attempts+1,
+                           updated_at=NOW()
+                       FROM candidate
+                       WHERE job.id=candidate.id
+                       RETURNING job.id,job.owner_id,job.task,job.status,job.state,
+                                 job.created_at,job.updated_at,job.attempts,job.worker_id""",
+                    (worker_id, lease_seconds),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
+        state = row[4] if isinstance(row[4], dict) else json.loads(row[4] or "{}")
+        return {
+            "id": row[0], "owner_id": row[1], "task": row[2], "status": row[3],
+            "state": state, "created_at": row[5].isoformat(),
+            "updated_at": row[6].isoformat(), "attempts": row[7],
+            "worker_id": row[8],
+        }
+    finally:
+        conn.close()
+
+
+def heartbeat_job(job_id: str, worker_id: str, lease_seconds: int = _WORKER_LEASE_SECONDS) -> bool:
+    """Extend a lease only when the caller still owns the running job."""
+    lease_seconds = min(max(int(lease_seconds), 15), 600)
+    conn = _db()
+    if conn is None:
+        for items in _VOLATILE.values():
+            for item in items:
+                if item.get("id") == job_id and item.get("status") == "running" and item.get("worker_id") == worker_id:
+                    item["lease_until"] = datetime.now(timezone.utc).timestamp() + lease_seconds
+                    item["updated_at"] = datetime.now(timezone.utc).isoformat()
+                    return True
+        return False
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET heartbeat_at=NOW(),
+                           lease_until=NOW() + (%s * INTERVAL '1 second'),
+                           updated_at=NOW()
+                       WHERE id=%s AND status='running' AND worker_id=%s""",
+                    (lease_seconds, job_id, worker_id),
+                )
+                return cur.rowcount == 1
+    finally:
+        conn.close()
+
+
+def recover_expired_jobs() -> dict[str, int]:
+    """Recover expired leases without replaying a tool call of uncertain outcome.
+
+    Jobs checkpointed between tools return to the queue. If a tool call was
+    persisted as pending, the job is paused for explicit reconciliation.
+    """
+    recovered = 0
+    paused = 0
+    conn = _db()
+    if conn is None:
+        now = datetime.now(timezone.utc).timestamp()
+        for items in _VOLATILE.values():
+            for item in items:
+                if item.get("status") != "running" or item.get("lease_until", now + 1) > now:
+                    continue
+                state = item.get("state") or {}
+                if state.get("pending_tool"):
+                    item["status"] = "paused"
+                    state["checkpoint_note"] = (
+                        "Worker interrompido durante uma ferramenta; confirme o resultado "
+                        "antes de repetir qualquer ação."
+                    )
+                    paused += 1
+                else:
+                    item["status"] = "queued"
+                    recovered += 1
+                item["worker_id"] = None
+                item["lease_until"] = None
+                item["updated_at"] = datetime.now(timezone.utc).isoformat()
+        return {"requeued": recovered, "paused_for_review": paused}
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET status=CASE
+                             WHEN COALESCE(state->'pending_tool','null'::jsonb) <> 'null'::jsonb
+                             THEN 'paused' ELSE 'queued' END,
+                           state=CASE
+                             WHEN COALESCE(state->'pending_tool','null'::jsonb) <> 'null'::jsonb
+                             THEN jsonb_set(state,'{checkpoint_note}',
+                               to_jsonb('Worker interrompido durante uma ferramenta; confirme o resultado antes de repetir qualquer ação.'::text),true)
+                             ELSE state END,
+                           worker_id=NULL,lease_until=NULL,heartbeat_at=NULL,updated_at=NOW()
+                       WHERE status='running' AND lease_until < NOW()
+                       RETURNING status""",
+                )
+                statuses = [row[0] for row in cur.fetchall()]
+        recovered = statuses.count("queued")
+        paused = statuses.count("paused")
+        return {"requeued": recovered, "paused_for_review": paused}
+    finally:
+        conn.close()
