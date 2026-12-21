@@ -51,6 +51,7 @@ from app.companion import (
 from app.agent_model_client import AgentModelClient
 from app.agent_runner import request_agent_turn
 from app.agent_finalization import AgentFinalizationContext, finalize_agent_runtime_turn
+from app.agent_no_tool_call import AgentNoToolCallContext, resolve_agent_no_tool_call
 from app.agent_browser_runtime import (
     AgentBrowserRuntimeContext,
     prepare_required_browser_execution,
@@ -3323,224 +3324,51 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if await stop_if_cancelled():
                 return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             if not call:
-                browser_steps_pending = [
-                    action for action in required_browser_steps
-                    if action not in completed_browser_steps
-                ]
-                if browser_steps_pending:
-                    next_action = browser_steps_pending[0]
-                    if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
-                        browser_recovery_attempts += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "A tarefa solicitou uma ação real no navegador que ainda NÃO foi confirmada. "
-                                f"A próxima ação obrigatória é browser action={next_action!r}. "
-                                "Não responda com o texto extraído anteriormente e não declare a tarefa concluída. "
-                                "Emita APENAS uma chamada JSON válida para a ferramenta browser, execute essa ação "
-                                "e aguarde o resultado. Não invente resultados."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    return (
-                        "⚠️ **Não consegui concluir a navegação solicitada.** "
-                        f"Ação ainda não confirmada: '{next_action}'. "
-                        "A resposta textual do modelo não foi tratada como execução do navegador. "
-                        "Verifique a conexão do Chromium e tente novamente."
-                    ), data
-                if document_download_requested and not generated_files:
-                    extracted_document = extract_generated_document_content(str(content_out or ""))
-                    document_body = extracted_document or str(content_out or "")
-                    if is_substantive_document_content(document_body):
-                        document_name = "redacao-ada-m.pdf" if re.search(r"\b(reda[cç][aã]o|ensaio|disserta[cç][aã]o)\b", str(job_task), re.IGNORECASE) else "documento-ada-m.pdf"
-                        try:
-                            file_metadata = await asyncio.to_thread(
-                                create_generated_file, session_id, document_name, document_body.strip()
-                            )
-                            generated_files.append(file_metadata)
-                            publish_generated_file(file_metadata)
-                            events.append({
-                                "step": step_count + 1, "tool": "create_file", "ok": True,
-                                "file_name": file_metadata.get("file_name", document_name),
-                                "file_id": file_metadata.get("id"),
-                                "execution": "document_content_autosave",
-                            })
-                            step_count += 1
-                            data["generated_files"] = generated_files
-                            final_document_reply = (
-                                str(content_out).strip()
-                                + "\n\n---\n\n✅ **PDF criado com sucesso:** "
-                                + str(file_metadata.get("file_name", document_name))
-                                + ". O link para baixar está logo abaixo desta resposta."
-                            )
-                            if job_id:
-                                loop_messages.append({"role": "assistant", "content": final_document_reply})
-                                await persist_job("completed")
-                            return final_document_reply, data
-                        except Exception as file_error:
-                            print(f"[document_download] create failed ({type(file_error).__name__}): {str(file_error)[:240]}")
-                            return (
-                                "❌ Consegui produzir o conteúdo, mas não consegui salvar o PDF. "
-                                "Não vou afirmar que o arquivo foi criado. Verifique o armazenamento de arquivos e tente novamente.",
-                                data,
-                            )
-                    if document_content_attempts < 2:
-                        document_content_attempts += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": str(content_out)[:8000]})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "O usuário pediu um documento para download, mas você ainda NÃO forneceu o conteúdo do documento. "
-                                "Não diga que terminou, não afirme que criou PDF e não mencione link. "
-                                "Agora escreva o documento completo, com título e pelo menos quatro parágrafos substanciais "
-                                "(mínimo de 100 palavras e 500 caracteres), diretamente como conteúdo final em português. "
-                                "Não inclua introduções sobre o que você vai fazer nem confirmações de sucesso. "
-                                "O backend converterá esse conteúdo em PDF e anexará o link somente após salvar o arquivo."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    return (
-                        "❌ Não consegui produzir conteúdo suficiente para montar o documento. "
-                        "Nenhum PDF foi criado e nenhum link de download foi gerado.",
-                        data,
+                no_tool_state = {
+                    "browser_recovery_attempts": browser_recovery_attempts,
+                    "document_content_attempts": document_content_attempts,
+                    "file_content_fallback_attempts": file_content_fallback_attempts,
+                    "malformed_tool_retries": malformed_tool_retries,
+                    "step_count": step_count,
+                    "pause_reason": pause_reason,
+                }
+                no_tool_result = await resolve_agent_no_tool_call(
+                    AgentNoToolCallContext(
+                        task=str(job_task),
+                        content=str(content_out or ""),
+                        data=data,
+                        messages=loop_messages,
+                        state=no_tool_state,
+                        required_browser_steps=list(required_browser_steps),
+                        completed_browser_steps=completed_browser_steps,
+                        generated_files=generated_files,
+                        events=events,
+                        session_id=session_id,
+                        job_id=job_id,
+                        document_download_requested=document_download_requested,
+                        terminal_required=terminal_required,
+                        terminal_calls_this_run=terminal_calls_this_run,
+                        recovery_max_attempts=TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
+                        persist_job=persist_job,
+                        create_generated_file=create_generated_file,
+                        publish_generated_file=publish_generated_file,
+                        publish_progress=publish_terminal_preview,
+                        extract_document_content=extract_generated_document_content,
+                        is_substantive_document_content=is_substantive_document_content,
+                        is_file_creation_request=is_file_creation_request,
+                        is_document_download_request=is_document_download_request,
+                        looks_like_tool_call=looks_like_tool_call,
                     )
-
-                attempted_tool_call = looks_like_tool_call(content_out)
-                file_task = (
-                    is_file_creation_request(str(job_task))
-                    or is_document_download_request(str(job_task))
                 )
-                # Se o modelo insistir em devolver uma chamada create_file malformada,
-                # peça o conteúdo em texto puro e deixe o backend salvar o arquivo.
-                if file_task and not document_download_requested and not generated_files:
-                    plain_content = str(content_out or "").strip()
-                    if attempted_tool_call and file_content_fallback_attempts < 1:
-                        file_content_fallback_attempts += 1
-                        if plain_content:
-                            loop_messages.append({"role": "assistant", "content": plain_content[:8000]})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "A chamada create_file anterior veio inválida e não foi executada. "
-                                "Agora NÃO emita JSON nem chamada de ferramenta. Escreva somente o conteúdo "
-                                "completo que deve entrar no arquivo, em português, com título e conteúdo útil. "
-                                "Não inclua cercas Markdown, comentários sobre ferramentas, nem diga que salvou. "
-                                "O backend criará o arquivo depois de receber este texto."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    if plain_content and not attempted_tool_call and len(plain_content) >= 160:
-                        plain_content = re.sub(r"^\s*```[a-zA-Z0-9_-]*\s*|\s*```\s*$", "", plain_content).strip()
-                        requested_name = re.search(
-                            r"([A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:txt|md|csv|json|html|xml|py|js|css|ya?ml|sql|log|pdf|docx|xlsx|pptx))",
-                            str(job_task), re.IGNORECASE
-                        )
-                        extension = re.search(
-                            r"\b(txt|md|csv|json|html|xml|py|js|css|yaml|yml|sql|log|pdf|docx|xlsx|pptx)\b",
-                            str(job_task), re.IGNORECASE
-                        )
-                        file_name = (
-                            requested_name.group(1) if requested_name
-                            else "resumo-ada-m." + (extension.group(1).lower() if extension else "txt")
-                        )
-                        publish_terminal_preview({
-                            "event": "progress", "phase": "agent_step_start",
-                            "tool": "create_file", "label": "Criar arquivo: " + file_name,
-                            "status": "Salvando o conteúdo produzido…",
-                        })
-                        try:
-                            file_metadata = await asyncio.to_thread(
-                                create_generated_file, session_id, file_name, plain_content
-                            )
-                            generated_files.append(file_metadata)
-                            publish_generated_file(file_metadata)
-                            publish_terminal_preview({
-                                "event": "progress", "phase": "agent_step_result",
-                                "tool": "create_file", "ok": True,
-                                "status": "Arquivo criado e confirmado pelo armazenamento.",
-                            })
-                            events.append({
-                                "step": step_count + 1, "tool": "create_file", "ok": True,
-                                "file_name": file_metadata.get("file_name", file_name),
-                                "file_id": file_metadata.get("id"),
-                                "execution": "plain_text_fallback",
-                            })
-                            step_count += 1
-                            data["generated_files"] = generated_files
-                            loop_messages.append({
-                                "role": "assistant",
-                                "content": f"Arquivo {file_metadata.get('file_name', file_name)} criado e salvo."
-                            })
-                            await persist_job("completed")
-                            return (
-                                f"✅ Arquivo **{file_metadata.get('file_name', file_name)}** criado com sucesso. "
-                                "O link de download está logo abaixo desta resposta.",
-                                data,
-                            )
-                        except Exception as file_error:
-                            publish_terminal_preview({
-                                "event": "progress", "phase": "agent_step_result",
-                                "tool": "create_file", "ok": False,
-                                "status": "Falhou — o armazenamento não confirmou a criação.",
-                            })
-                            print(f"[create_file] text fallback failed ({type(file_error).__name__}): {str(file_error)[:240]}")
-                            return (
-                                "❌ Consegui produzir o conteúdo, mas o armazenamento não confirmou a criação do arquivo. "
-                                "Nenhum link será apresentado como sucesso.",
-                                data,
-                            )
-                must_recover_tool_call = attempted_tool_call or (terminal_required and terminal_calls_this_run == 0)
-                if must_recover_tool_call:
-                    if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
-                        malformed_tool_retries += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
-                        file_task = (
-                            is_file_creation_request(str(job_task))
-                            or is_document_download_request(str(job_task))
-                        )
-                        if file_task and not attempted_tool_call:
-                            recovery_instruction = (
-                                "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
-                                "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
-                                "respondendo APENAS com JSON válido em uma linha, exatamente neste formato: "
-                                '{"tool":"create_file","args":{"name":"nome_solicitado.ext","content":"conteúdo completo do arquivo"}}. '
-                                "O objeto args deve conter obrigatoriamente name (nome com extensão) e content "
-                                "(todo o conteúdo textual). Não use filename, text, markdown ao redor, comentários "
-                                "ou texto antes/depois do JSON. Para PDF, use texto simples com títulos Markdown. "
-                                "Não tente usar terminal para criar esse arquivo."
-                            )
-                        else:
-                            recovery_instruction = (
-                                "A chamada anterior estava incompleta ou inválida; nenhuma ferramenta foi executada. "
-                                "Corrija somente a chamada que você tentou fazer, mantendo a mesma ferramenta e a intenção "
-                                "do pedido original. Não troque para terminal, não crie arquivos e não inicie outra ação. "
-                                "Responda apenas com uma chamada JSON válida."
-                            )
-                        loop_messages.append({"role": "system", "content": recovery_instruction})
-                        await persist_job("running")
-                        continue
-                    if job_id:
-                        loop_messages.append({"role": "assistant", "content": (
-                            "Não consegui obter uma chamada de ferramenta completa e válida. Nenhuma chamada incompleta foi executada."
-                        )})
-                        pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
-                        await persist_job("paused")
-                    return (
-                        f"❌ Não consegui obter uma chamada de ferramenta completa e válida após {TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
-                        "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
-                        "envie 'continuar' para tentar retomar."
-                    ), data
-                loop_messages.append({"role": "assistant", "content": (content_out or "").strip()})
-                if job_id:
-                    await persist_job("completed")
-                return (content_out or "").strip(), data
+                browser_recovery_attempts = no_tool_state["browser_recovery_attempts"]
+                document_content_attempts = no_tool_state["document_content_attempts"]
+                file_content_fallback_attempts = no_tool_state["file_content_fallback_attempts"]
+                malformed_tool_retries = no_tool_state["malformed_tool_retries"]
+                step_count = no_tool_state["step_count"]
+                pause_reason = no_tool_state["pause_reason"]
+                if no_tool_result.continue_loop:
+                    continue
+                return no_tool_result.reply, no_tool_result.data or data
 
             name, args = call
             tool_call_state = {
