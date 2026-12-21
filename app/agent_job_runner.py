@@ -477,10 +477,13 @@ def build_agent_job_runner():
                     "uncertain": True,
                     "error": f"Chromium interrompido ({type(exc).__name__}); o resultado da ação não foi confirmado.",
                 }
+            return result
+
+        async def persist_browser_checkpoint(result: dict[str, Any]) -> None:
+            nonlocal pending_tool
             if not (isinstance(result, dict) and result.get("uncertain")):
                 pending_tool = None
-                await persist_job("running")
-            return result
+            await persist_job("running")
 
         browser_result = await prepare_required_browser_execution(
             AgentBrowserRuntimeContext(
@@ -499,6 +502,7 @@ def build_agent_job_runner():
                 browser_task_plan=main.browser_task_plan,
                 browser_action=checkpointed_browser_action,
                 stop_if_cancelled=stop_if_cancelled,
+                persist_checkpoint=persist_browser_checkpoint,
             )
         )
         if browser_result is not None:
