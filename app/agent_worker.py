@@ -71,6 +71,7 @@ class AgentWorker:
         self.lease_seconds = min(max(int(lease_seconds), 15), 600)
         self.heartbeat_interval = float(heartbeat_interval)
         self.poll_interval = float(poll_interval)
+        self._stop_event: asyncio.Event | None = None
 
     async def _heartbeat_loop(
         self, job_id: str, lease_lost: asyncio.Event
@@ -135,8 +136,13 @@ class AgentWorker:
                 is_job_cancellation_requested, owner_id, job_id
             )
 
+        async def shutdown_requested() -> bool:
+            return bool(self._stop_event and self._stop_event.is_set())
+
         try:
-            result = self.runner(job, checkpoint, cancellation_requested)
+            result = self.runner(
+                job, checkpoint, cancellation_requested, shutdown_requested
+            )
             if inspect.isawaitable(result):
                 result = await result
             if lease_lost.is_set():
@@ -189,6 +195,7 @@ class AgentWorker:
 
     async def serve(self, stop_event: asyncio.Event) -> None:
         """Recover abandoned leases once, then poll until graceful shutdown."""
+        self._stop_event = stop_event
         recovered = await asyncio.to_thread(recover_expired_jobs)
         logger.info("Agent worker recovery: %s", recovered)
         while not stop_event.is_set():
