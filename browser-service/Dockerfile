@@ -7,7 +7,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /service
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
-COPY app.py ./app.py
+COPY app.py ./app.py\nCOPY captcha_detection.py ./captcha_detection.py
 COPY network_capture.py ./network_capture.py
 
 EXPOSE 10000
