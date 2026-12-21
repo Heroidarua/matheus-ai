@@ -183,7 +183,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
     if conn is None:
         items = _VOLATILE.get(owner_id, [])
         return next((dict(item) for item in reversed(items)
-                     if item.get("status") in {"queued", "paused", "running"}), None)
+                     if item.get("status") in {"queued", "paused", "running", "budget_exhausted"}), None)
     try:
         with conn:
             with conn.cursor() as cur:
@@ -191,7 +191,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
                 cur.execute(
                     """SELECT id,task,status,state,created_at,updated_at
                        FROM ada_m_agent_jobs WHERE owner_id=%s
-                       AND status IN ('queued','paused','running')
+                       AND status IN ('queued','paused','running','budget_exhausted')
                        ORDER BY updated_at DESC LIMIT 1""",
                     (owner_id,),
                 )
@@ -542,19 +542,19 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
                 cur.execute(
                     """UPDATE ada_m_agent_jobs
                        SET status=CASE
-                             WHEN status IN ('queued','paused') THEN 'cancelled'
+                             WHEN status IN ('queued','paused','budget_exhausted') THEN 'cancelled'
                              ELSE status END,
                            state=CASE
                              WHEN status='running'
                              THEN jsonb_set(COALESCE(state,'{}'::jsonb),
                                             '{cancel_requested}','true'::jsonb,true)
                              ELSE COALESCE(state,'{}'::jsonb) END,
-                           worker_id=CASE WHEN status IN ('queued','paused') THEN NULL ELSE worker_id END,
-                           lease_until=CASE WHEN status IN ('queued','paused') THEN NULL ELSE lease_until END,
-                           heartbeat_at=CASE WHEN status IN ('queued','paused') THEN NULL ELSE heartbeat_at END,
+                           worker_id=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE worker_id END,
+                           lease_until=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE lease_until END,
+                           heartbeat_at=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE heartbeat_at END,
                            updated_at=NOW()
                        WHERE id=%s AND owner_id=%s
-                         AND status IN ('queued','paused','running')
+                         AND status IN ('queued','paused','running','budget_exhausted')
                        RETURNING status""",
                     (job_id, owner_id),
                 )
@@ -582,7 +582,7 @@ def requeue_paused_job(owner_id: str, job_id: str, state: dict[str, Any]) -> boo
                     """UPDATE ada_m_agent_jobs
                        SET status='queued',state=%s::jsonb,worker_id=NULL,
                            lease_until=NULL,heartbeat_at=NULL,updated_at=NOW()
-                       WHERE id=%s AND owner_id=%s AND status='paused'
+                       WHERE id=%s AND owner_id=%s AND status IN ('paused','budget_exhausted')
                          AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb""",
                     (json.dumps(clean, ensure_ascii=False), job_id, owner_id),
                 )
