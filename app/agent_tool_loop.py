@@ -52,6 +52,8 @@ async def execute_agent_tool_call(
         state["terminal_calls_this_run"] = int(state.get("terminal_calls_this_run", 0)) + 1
     await ctx.persist_job("running")
     if await ctx.stop_if_cancelled():
+        state["pending_tool"] = None
+        await ctx.persist_job("cancelled")
         return AgentToolCallResult(
             "🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.",
             {"model": ctx.model_name, "cancelled": True},
@@ -71,6 +73,31 @@ async def execute_agent_tool_call(
         "content": "Resultado da ferramenta:\n" + json.dumps(result, ensure_ascii=False),
     })
     ctx.events.append(build_tool_execution_event(name, args, result, state["step_count"]))
+
+    if isinstance(result, dict) and result.get("uncertain"):
+        state["pause_reason"] = (
+            f"O resultado da ferramenta {name} é incerto. A ação pode ter ocorrido; "
+            "ela não será repetida automaticamente."
+        )
+        ctx.publish_progress({
+            "event": "progress",
+            "phase": "agent_step_result",
+            "tool": name,
+            "ok": False,
+            "uncertain": True,
+            "status": "Resultado incerto — tarefa pausada para conferência; não repeti a ação.",
+        })
+        await ctx.persist_job("paused")
+        return AgentToolCallResult(
+            "⚠️ **Tarefa pausada por segurança.** A ferramenta pode ter executado a ação, "
+            "mas a conexão caiu antes da confirmação. Não vou repetir essa ação automaticamente. "
+            "Confira o estado no destino antes de decidir como continuar.",
+            {
+                "model": ctx.model_name,
+                "tool_outcome_uncertain": True,
+                "generated_files": state.get("generated_files", []),
+            },
+        )
 
     file_task = (
         ctx.is_file_creation_request(str(ctx.task))
