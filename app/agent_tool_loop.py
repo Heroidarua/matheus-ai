@@ -1,0 +1,104 @@
+"""Shared execution of a validated agent tool call."""
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from typing import Any, Awaitable, Callable
+
+from app.agent_runtime_helpers import build_tool_execution_event
+
+
+@dataclass(slots=True)
+class AgentToolCallContext:
+    task: str
+    model_name: str
+    messages: list[dict[str, Any]]
+    events: list[dict[str, Any]]
+    state: dict[str, Any]
+    data: dict[str, Any]
+    executor: Any
+    persist_job: Callable[[str], Awaitable[None]]
+    stop_if_cancelled: Callable[[], Awaitable[bool]]
+    publish_progress: Callable[[dict[str, Any]], None]
+    is_file_creation_request: Callable[[str], bool]
+    is_document_download_request: Callable[[str], bool]
+    log: Callable[[str], None] = print
+
+
+@dataclass(frozen=True, slots=True)
+class AgentToolCallResult:
+    reply: str
+    data: dict[str, Any]
+
+
+async def execute_agent_tool_call(
+    ctx: AgentToolCallContext,
+    name: str,
+    args: dict[str, Any],
+    assistant_content: str,
+) -> AgentToolCallResult | None:
+    """Persist intent, execute one tool, record evidence, and checkpoint outcome.
+
+    None means the caller should continue the model loop. A result means the
+    task has reached a terminal response (for example cancellation or file save).
+    """
+    messages = ctx.messages
+    state = ctx.state
+    messages.append({"role": "assistant", "content": assistant_content})
+    state["pending_tool"] = {"name": name, "args": args}
+    state["step_count"] = int(state.get("step_count", 0)) + 1
+    if name == "terminal":
+        state["terminal_calls_total"] = int(state.get("terminal_calls_total", 0)) + 1
+        state["terminal_calls_this_run"] = int(state.get("terminal_calls_this_run", 0)) + 1
+    await ctx.persist_job("running")
+    if await ctx.stop_if_cancelled():
+        return AgentToolCallResult(
+            "🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.",
+            {"model": ctx.model_name, "cancelled": True},
+        )
+
+    result = await ctx.executor.execute(name, args)
+    if name != "terminal":
+        ok = bool(result.get("ok", True)) if isinstance(result, dict) else True
+        ctx.publish_progress({
+            "event": "progress", "phase": "agent_step_result", "tool": name,
+            "ok": ok,
+            "status": "Concluído — resultado confirmado" if ok else "Falhou — ferramenta retornou erro",
+        })
+    ctx.log(f"[webloop] tool={name} -> {str(result)[:160]}")
+    messages.append({
+        "role": "user",
+        "content": "Resultado da ferramenta:\n" + json.dumps(result, ensure_ascii=False),
+    })
+    ctx.events.append(build_tool_execution_event(name, args, result, state["step_count"]))
+
+    file_task = (
+        ctx.is_file_creation_request(str(ctx.task))
+        or ctx.is_document_download_request(str(ctx.task))
+    )
+    if name == "create_file" and isinstance(result, dict) and result.get("ok") and file_task:
+        file_info = result.get("file") or {}
+        confirmed_name = str(file_info.get("file_name") or args.get("name") or "arquivo")
+        final_text = (
+            f"✅ Arquivo **{confirmed_name}** criado e salvo com sucesso. "
+            "O link para baixar está disponível logo abaixo desta resposta."
+        )
+        messages.append({"role": "assistant", "content": final_text})
+        state["pending_tool"] = None
+        ctx.data["generated_files"] = state.get("generated_files", [])
+        if await ctx.stop_if_cancelled():
+            return AgentToolCallResult(
+                "🛑 **Tarefa cancelada.** A ferramenta terminou e o arquivo foi salvo; nenhuma nova etapa será iniciada.",
+                {"model": ctx.model_name, "cancelled": True,
+                 "generated_files": state.get("generated_files", [])},
+            )
+        ctx.publish_progress({
+            "event": "progress", "phase": "agent_step_result", "tool": "create_file",
+            "ok": True, "status": "Arquivo salvo; tarefa concluída.",
+        })
+        await ctx.persist_job("completed")
+        return AgentToolCallResult(final_text, ctx.data)
+
+    state["pending_tool"] = None
+    await ctx.persist_job("running")
+    return None
