@@ -3345,7 +3345,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             pause_reason = state["pause_reason"]
             return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
 
-        async def execute_runtime_tool(name, args, assistant_content):
+        async def execute_runtime_tool(name, args, assistant_content, turn_data):
             nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
             state = {
                 "pending_tool": pending_tool,
@@ -3361,7 +3361,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     messages=loop_messages,
                     events=events,
                     state=state,
-                    data={},
+                    data=turn_data,
                     executor=tool_executor,
                     persist_job=persist_job,
                     stop_if_cancelled=stop_if_cancelled,
@@ -3383,6 +3383,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             return False, result.reply, result.data
 
         runtime_turn = 0
+        def set_runtime_turn(value: int) -> None:
+            nonlocal runtime_turn
+            runtime_turn = value
+
         runtime_result = await run_agent_runtime_loop(
             AgentRuntimeLoopContext(
                 task=str(job_task),
@@ -3397,7 +3401,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 has_generated_files=lambda: bool(generated_files),
                 has_file_content_fallback=lambda: file_content_fallback_attempts > 0,
                 set_status=lambda value: loop_status.__setitem__("status", value),
-                on_turn=lambda value: globals().update() if False else None,
+                on_turn=set_runtime_turn,
                 model_name=active_model_name,
             )
         )
