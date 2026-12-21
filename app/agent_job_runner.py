@@ -28,7 +28,7 @@ class AgentWorkerShutdown(Exception):
     """Internal cooperative signal used to pause a job during service shutdown."""
 
 
-def _model_client(main: Any, task: str) -> tuple[AgentModelClient, str]:
+def _model_client(main: Any, task: str, response_length: str = "detalhada") -> tuple[AgentModelClient, str]:
     base_url = main.MODEL_BASE_URL
     model_name = main.MODEL_NAME
     headers = {"Authorization": f"Bearer {main.OPENAI_API_KEY}"}
@@ -71,7 +71,7 @@ def _model_client(main: Any, task: str) -> tuple[AgentModelClient, str]:
     payload: dict[str, Any] = {
         "model": model_name,
         "temperature": 0.7,
-        "max_tokens": main.response_token_budget("detalhada"),
+        "max_tokens": main.response_token_budget(response_length),
     }
     if main.MODEL_BASE_URL.startswith("https://api.groq.com"):
         payload["reasoning_effort"] = "low"
@@ -252,11 +252,11 @@ def build_agent_job_runner():
 
         async def request_turn(turn_messages, use_tools):
             async with httpx.AsyncClient(
-                timeout=httpx.Timeout(60.0, connect=10.0)
+                timeout=httpx.Timeout(180.0, connect=15.0)
             ) as client:
                 return await model_client.complete(client, turn_messages, use_tools)
 
-        model_client, active_model_name = _model_client(main, task)
+        model_client, active_model_name = _model_client(main, task, str(saved.get("response_length") or "detalhada"))
 
         def emit_event(event: dict[str, Any]) -> None:
             # Worker events are durable metadata; binary image payloads are never checkpointed.
