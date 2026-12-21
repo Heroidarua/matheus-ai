@@ -23,7 +23,7 @@ class AgentBrowserRuntimeContext:
     browser_task_plan: Callable[[str], tuple[str | None, int | None]]
     browser_action: Callable[..., Awaitable[dict[str, Any]]]
     stop_if_cancelled: Callable[[], Awaitable[bool]]
-    persist_checkpoint: Callable[[dict[str, Any]], Awaitable[None]] | None = None
+    persist_checkpoint: Callable[[dict[str, Any], bool], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,7 +64,7 @@ async def prepare_required_browser_execution(
         })
         ctx.increment_step_count()
         if ctx.persist_checkpoint:
-            await ctx.persist_checkpoint(result)
+            await ctx.persist_checkpoint(result, confirmed)
         if not confirmed:
             error = result.get("error") or "O serviço não confirmou a abertura da aba em branco."
             return AgentBrowserPreparationResult(
