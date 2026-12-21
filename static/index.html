@@ -2503,7 +2503,7 @@ const history = [];
         // O modo Agente usa a fila persistente e pode continuar mesmo após
         // a conexão HTTP original terminar. Os outros modos mantêm o SSE atual.
         if (currentMode === 'agente' && !files.length) {
-          const priorMessages = history.slice(0, -1)
+          const priorMessages = history.slice(-12)
             .filter(item => item && ['user', 'assistant'].includes(item.role))
             .map(item => ({
               role: item.role,
