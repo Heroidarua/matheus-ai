@@ -123,3 +123,34 @@ async def test_image_handler_uses_injected_domain_error_not_fastapi_exception():
 
     assert result == {"ok": False, "error": "Limite de geração atingido"}
     assert context.events[-1]["error"] == "429"
+
+
+@pytest.mark.asyncio
+async def test_terminal_handler_reads_live_call_counters():
+    counters = {"run": 2, "total": 7}
+    calls = []
+
+    async def terminal(session, command, on_event):
+        calls.append((session, command))
+        return {"ok": True, "stdout": "ok", "stderr": "", "exit_code": 0}
+
+    context = SimpleNamespace(
+        job_task="execute authorized command",
+        is_terminal_tool_call_authorized=lambda *args, **kwargs: True,
+        get_terminal_calls_this_run=lambda: counters["run"],
+        get_terminal_calls_total=lambda: counters["total"],
+        loop_status={},
+        emit_event=lambda event: None,
+        get_step_count=lambda: 4,
+        redact_terminal_preview=lambda value: str(value or ""),
+        run_terminal_command=terminal,
+        terminal_session="session-1",
+        forward_terminal_event=lambda event: None,
+    )
+    handlers = build_agent_tool_handlers(context)
+
+    result = await handlers["terminal"](command="printf ok")
+
+    assert result["ok"] is True
+    assert context.loop_status["status"] == "Executando comando de terminal 2…"
+    assert calls == [("session-1", "printf ok")]
