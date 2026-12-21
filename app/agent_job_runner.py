@@ -464,9 +464,16 @@ def build_agent_job_runner():
                 "args": {"action": action, **arguments},
             }
             await persist_job("running")
-            result = await main.tool_browser_action(
-                browser_id, action=action, **arguments
-            )
+            try:
+                result = await main.tool_browser_action(
+                    browser_id, action=action, **arguments
+                )
+            except Exception as exc:
+                result = {
+                    "ok": False,
+                    "uncertain": True,
+                    "error": f"Chromium interrompido ({type(exc).__name__}); o resultado da ação não foi confirmado.",
+                }
             if not (isinstance(result, dict) and result.get("uncertain")):
                 pending_tool = None
                 await persist_job("running")
