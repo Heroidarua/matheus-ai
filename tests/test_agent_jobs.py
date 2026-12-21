@@ -74,3 +74,61 @@ def test_worker_queue_fails_closed_without_postgres(monkeypatch):
         agent_jobs.heartbeat_job("job-1", "worker-a")
     with pytest.raises(RuntimeError, match="PostgreSQL persistente"):
         agent_jobs.recover_expired_jobs()
+
+class _FakeCursor:
+    def __init__(self, rowcount):
+        self.rowcount = rowcount
+        self.statements = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def execute(self, query, params=None):
+        self.statements.append((query, params))
+
+
+class _FakeConnection:
+    def __init__(self, rowcount):
+        self.cursor_instance = _FakeCursor(rowcount)
+        self.closed = False
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+    def cursor(self):
+        return self.cursor_instance
+
+    def close(self):
+        self.closed = True
+
+
+@pytest.mark.parametrize("rowcount,expected", [(1, True), (0, False)])
+def test_worker_checkpoint_requires_current_lease_owner(monkeypatch, rowcount, expected):
+    conn = _FakeConnection(rowcount)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    saved = agent_jobs.save_worker_checkpoint(
+        "owner-1", "job-1", "worker-current", "Tarefa", "completed",
+        {"messages": [{"role": "assistant", "content": "Concluído"}]},
+    )
+    assert saved is expected
+    update_sql, params = conn.cursor_instance.statements[-1]
+    assert "status='running' AND worker_id=%s" in update_sql
+    assert "lease_until > NOW()" in update_sql
+    assert params[-1] == "worker-current"
+    assert conn.closed
+
+
+def test_worker_checkpoint_rejects_queued_status(monkeypatch):
+    def unexpected_db(**kwargs):
+        pytest.fail("Não deve abrir o banco para status inválido")
+    monkeypatch.setattr(agent_jobs, "_db", unexpected_db)
+    with pytest.raises(ValueError, match="Status de checkpoint"):
+        agent_jobs.save_worker_checkpoint(
+            "owner-1", "job-1", "worker-a", "Tarefa", "queued", {},
+        )
