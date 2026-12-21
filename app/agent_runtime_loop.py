@@ -33,6 +33,7 @@ class AgentRuntimeLoopContext:
     set_status: Callable[[str], None]
     on_turn: Callable[[int], None] = lambda _turn: None
     model_name: str = ""
+    max_turns: int = 0
 
 
 async def run_agent_runtime_loop(
@@ -46,6 +47,11 @@ async def run_agent_runtime_loop(
     """
     turn = 0
     while True:
+        if ctx.max_turns > 0 and turn >= ctx.max_turns:
+            return AgentRuntimeLoopResult(
+                "🟡 **Tarefa pausada:** o limite de turnos do worker foi atingido. O checkpoint foi preservado para retomada.",
+                {"model": ctx.model_name, "budget_exhausted": True},
+            )
         if await ctx.stop_requested():
             return AgentRuntimeLoopResult(
                 "🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.",
