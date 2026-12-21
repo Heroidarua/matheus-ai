@@ -2514,20 +2514,24 @@ const history = [];
                   : ''
             }))
             .filter(item => item.content.trim());
-          const queuedResponse = await fetch('/api/agent/jobs', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              task: userText,
-              conversation_id: activeConversationId,
-              mode: currentMode,
-              response_length: responseLength.value,
-              web_search: webSearchToggle.checked,
-              dev_agent_project_id: window.__adaDevAgentProjectContext?.id || null,
-              messages: priorMessages
-            })
-          });
+          const continuationIntent = /^(?:\/continuar|continuar|continue|retomar|retome|retomar tarefa|continue de onde parou|continuar de onde parou|retome a tarefa|pode continuar|prossiga|siga em frente)(?: por favor)?[.! ]*$/i.test(userText.trim());
+          const queuedResponse = await fetch(
+            continuationIntent ? '/api/agent/jobs/resume-latest' : '/api/agent/jobs',
+            {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(continuationIntent ? {} : {
+                task: userText,
+                conversation_id: activeConversationId,
+                mode: currentMode,
+                response_length: responseLength.value,
+                web_search: webSearchToggle.checked,
+                dev_agent_project_id: window.__adaDevAgentProjectContext?.id || null,
+                messages: priorMessages
+              })
+            }
+          );
           if (!queuedResponse.ok) {
             const failureText = await queuedResponse.text();
             let detail = failureText;
