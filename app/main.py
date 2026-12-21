@@ -3317,7 +3317,22 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "malformed_tool_retries": malformed_tool_retries,
                 "step_count": step_count,
                 "pause_reason": pause_reason,
+                "pending_tool": pending_tool,
             }
+
+            async def persist_runtime_no_tool(status: str) -> None:
+                nonlocal browser_recovery_attempts, document_content_attempts
+                nonlocal file_content_fallback_attempts, malformed_tool_retries
+                nonlocal step_count, pause_reason, pending_tool
+                browser_recovery_attempts = state["browser_recovery_attempts"]
+                document_content_attempts = state["document_content_attempts"]
+                file_content_fallback_attempts = state["file_content_fallback_attempts"]
+                malformed_tool_retries = state["malformed_tool_retries"]
+                step_count = state["step_count"]
+                pause_reason = state["pause_reason"]
+                pending_tool = state.get("pending_tool")
+                await persist_job(status)
+
             resolved = await resolve_agent_no_tool_call(
                 AgentNoToolCallContext(
                     task=str(job_task),
@@ -3335,7 +3350,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     terminal_required=terminal_required,
                     terminal_calls_this_run=terminal_calls_this_run,
                     recovery_max_attempts=TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
-                    persist_job=persist_job,
+                    persist_job=persist_runtime_no_tool,
                     create_generated_file=create_generated_file,
                     publish_generated_file=publish_generated_file,
                     publish_progress=publish_terminal_preview,
@@ -3354,6 +3369,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             malformed_tool_retries = state["malformed_tool_retries"]
             step_count = state["step_count"]
             pause_reason = state["pause_reason"]
+            pending_tool = state.get("pending_tool")
             return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
 
         async def execute_runtime_tool(name, args, assistant_content, turn_data):
