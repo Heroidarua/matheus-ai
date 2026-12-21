@@ -111,6 +111,8 @@ class AgentWorker:
         ) -> None:
             if lease_lost.is_set():
                 raise WorkerLeaseLost("O worker perdeu o lease desta tarefa.")
+            if status != "running":
+                raise ValueError("Somente o worker pode finalizar ou pausar uma tarefa; checkpoints intermediários devem permanecer running.")
             if not isinstance(state, Mapping):
                 raise TypeError("Checkpoint deve ser um objeto.")
             saved = await asyncio.to_thread(
