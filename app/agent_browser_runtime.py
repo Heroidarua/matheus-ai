@@ -13,7 +13,8 @@ class AgentBrowserRuntimeContext:
     active_model_name: str
     required_steps: tuple[str, ...]
     resume: bool
-    step_count: int
+    get_step_count: Callable[[], int]
+    increment_step_count: Callable[[], None]
     completed_steps: set[str]
     events: list[dict[str, Any]]
     messages: list[dict[str, Any]]
@@ -98,7 +99,7 @@ async def prepare_required_browser_execution(
             )
 
         event = {
-            "step": ctx.step_count + 1, "tool": "browser", "action": action,
+            "step": ctx.get_step_count() + 1, "tool": "browser", "action": action,
             "ok": confirmed, "url": result.get("url"), "title": result.get("title"),
             "error": result.get("error"),
         }
@@ -123,7 +124,7 @@ async def prepare_required_browser_execution(
             if isinstance(result.get("elements"), list) else [],
         }
         ctx.events.append(event)
-        ctx.step_count += 1
+        ctx.increment_step_count()
         if not confirmed:
             error = result.get("error") or "O serviço não retornou as evidências obrigatórias para esta ação."
             return AgentBrowserPreparationResult(
