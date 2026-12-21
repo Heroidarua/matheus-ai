@@ -1,5 +1,3 @@
-from types import SimpleNamespace
-
 import pytest
 
 from app.agent_model_client import AgentModelClient
@@ -70,7 +68,7 @@ async def test_model_client_falls_back_on_inferx_rate_limit():
 
 
 @pytest.mark.asyncio
-async def test_model_client_retries_transient_status():
+async def test_model_client_retries_transient_status(monkeypatch):
     calls = []
 
     async def request(client, payload, headers, base_url):
@@ -81,20 +79,16 @@ async def test_model_client_retries_transient_status():
         return None
 
     import app.agent_model_client as module
-    original_sleep = module.asyncio.sleep
-    module.asyncio.sleep = no_wait
-    try:
-        model_client = AgentModelClient(
-            base_payload={"model": "gemma"},
-            request_completion=request,
-            headers={},
-            base_url="https://model.example/v1",
-        )
-        response = await model_client.complete(
-            object(), [{"role": "user", "content": "hello"}], False
-        )
-    finally:
-        module.asyncio.sleep = original_sleep
+    monkeypatch.setattr(module.asyncio, "sleep", no_wait)
+    model_client = AgentModelClient(
+        base_payload={"model": "gemma"},
+        request_completion=request,
+        headers={},
+        base_url="https://model.example/v1",
+    )
+    response = await model_client.complete(
+        object(), [{"role": "user", "content": "hello"}], False
+    )
 
     assert response.status_code == 200
     assert len(calls) == 2
