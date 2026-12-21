@@ -354,6 +354,16 @@ def is_browser_task(message: str) -> bool:
                 re.search(target_terms + r".{0,120}" + action_terms, text))
 
 
+def _has_non_negated_action(text: str, pattern: str) -> bool:
+    """Detect an action only when its occurrence is not explicitly negated."""
+    for match in re.finditer(pattern, text):
+        prefix = text[max(0, match.start() - 48):match.start()]
+        if re.search(r"\b(?:não|nunca|jamais|sem)(?:\s+\w+){0,2}\s*$", prefix):
+            continue
+        return True
+    return False
+
+
 def required_browser_actions(message: str) -> tuple[str, ...]:
     """Return browser actions explicitly required by a navigation/exploration request."""
     if not is_browser_task(message):
@@ -362,18 +372,17 @@ def required_browser_actions(message: str) -> tuple[str, ...]:
         return ("new_tab",)
     text = re.sub(r"\s+", " ", (message or "").strip().casefold())
     # Toda navegação visual precisa inspecionar o estado real após abrir a página.
-    # Isso impede que o texto inicial de carregamento seja tratado como exploração concluída.
+    # Ações negadas (ex.: "não clique") nunca entram na sequência obrigatória.
     actions = ["open", "inspect"]
-    if re.search(r"\b(role|rolar|scroll|des[cç]a|descer|deslize|deslizar)\b", text):
+    if _has_non_negated_action(text, r"\b(role|rolar|scroll|des[cç]a|descer|deslize|deslizar)\b"):
         actions.append("scroll")
-    if re.search(r"\b(clique|clicar|click)\b", text):
+    if _has_non_negated_action(text, r"\b(clique|clicar|click)\b"):
         actions.append("click")
-    if re.search(r"\b(preencha|preencher|fill|digite|digitar)\b", text):
+    if _has_non_negated_action(text, r"\b(preencha|preencher|fill|digite|digitar)\b"):
         actions.append("fill")
-    if re.search(r"\b(selecione|selecionar)\b", text):
+    if _has_non_negated_action(text, r"\b(selecione|selecionar)\b"):
         actions.append("select")
     return tuple(dict.fromkeys(actions))
-
 
 _SHELL_COMMAND_PREFIX = re.compile(
     r"^(?:\$\s*)?(?:pwd|ls|cd|cat|head|tail|find|grep|rg|echo|printf|whoami|id|uname|"
