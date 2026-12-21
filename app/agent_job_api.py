@@ -210,6 +210,7 @@ async def resume_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
     state["messages"] = messages
     state["resume"] = True
     state["pause_reason"] = ""
+    state.pop("cancel_requested", None)
     requeued = await __import__("asyncio").to_thread(
         requeue_paused_job, owner_id, job_id, state
     )
