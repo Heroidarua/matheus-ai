@@ -62,3 +62,48 @@ def test_detects_agent_continuation_request(message):
 ])
 def test_does_not_overmatch_agent_continuation_request(message):
     assert not agent_jobs.is_agent_continuation_request(message)
+
+
+def test_durable_queue_claim_and_heartbeat(monkeypatch):
+    monkeypatch.setattr(agent_jobs, "_db", lambda: None)
+    job_id = agent_jobs.enqueue_job("owner-queue", "Executar tarefa", {"messages": []})
+    claimed = agent_jobs.claim_next_job("worker-a", lease_seconds=30)
+    assert claimed is not None
+    assert claimed["id"] == job_id
+    assert claimed["status"] == "running"
+    assert claimed["worker_id"] == "worker-a"
+    assert claimed["attempts"] == 1
+    assert agent_jobs.heartbeat_job(job_id, "worker-a", lease_seconds=45)
+    assert not agent_jobs.heartbeat_job(job_id, "worker-b", lease_seconds=45)
+
+
+def test_queue_recovery_requeues_safe_checkpoint(monkeypatch):
+    monkeypatch.setattr(agent_jobs, "_db", lambda: None)
+    job_id = agent_jobs.enqueue_job("owner-recovery", "Tarefa recuperável", {"messages": []})
+    claimed = agent_jobs.claim_next_job("worker-crashed", lease_seconds=30)
+    assert claimed["id"] == job_id
+    for item in agent_jobs._VOLATILE["owner-recovery"]:
+        if item["id"] == job_id:
+            item["lease_until"] = 0
+    result = agent_jobs.recover_expired_jobs()
+    assert result == {"requeued": 1, "paused_for_review": 0}
+    assert agent_jobs.claim_next_job("worker-restarted")["id"] == job_id
+
+
+def test_queue_recovery_pauses_uncertain_tool_call(monkeypatch):
+    monkeypatch.setattr(agent_jobs, "_db", lambda: None)
+    job_id = agent_jobs.enqueue_job(
+        "owner-uncertain", "Tarefa com ferramenta",
+        {"messages": [], "pending_tool": {"name": "terminal", "args": {"command": "touch marker"}}},
+    )
+    claimed = agent_jobs.claim_next_job("worker-crashed", lease_seconds=30)
+    assert claimed["id"] == job_id
+    for item in agent_jobs._VOLATILE["owner-uncertain"]:
+        if item["id"] == job_id:
+            item["lease_until"] = 0
+    result = agent_jobs.recover_expired_jobs()
+    assert result == {"requeued": 0, "paused_for_review": 1}
+    assert agent_jobs.claim_next_job("worker-restarted") is None
+    pending = agent_jobs.get_pending_job("owner-uncertain")
+    assert pending["status"] == "paused"
+    assert "confirme o resultado" in pending["state"]["checkpoint_note"]
