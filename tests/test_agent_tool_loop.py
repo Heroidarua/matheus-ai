@@ -13,7 +13,7 @@ class FakeExecutor:
         return self.result
 
 
-def make_context(result, *, task="pesquise algo", cancelled=False):
+def make_context(result, *, task="pesquise algo", cancelled=False, shutting_down=False):
     events, messages, persisted, progress, logs = [], [], [], [], []
     state = {
         "pending_tool": None, "step_count": 2,
@@ -24,11 +24,17 @@ def make_context(result, *, task="pesquise algo", cancelled=False):
     async def persist(status):
         persisted.append(status)
     async def stop():
+        return cancelled or shutting_down
+    async def cancel():
         return cancelled
+    async def shutdown():
+        return shutting_down
     ctx = AgentToolCallContext(
         task=task, model_name="test-model", messages=messages, events=events,
         state=state, data=data, executor=FakeExecutor(result),
         persist_job=persist, stop_if_cancelled=stop,
+        cancellation_requested=cancel,
+        shutdown_requested=shutdown,
         publish_progress=progress.append,
         is_file_creation_request=lambda value: "arquivo" in value,
         is_document_download_request=lambda value: "pdf" in value,
@@ -67,6 +73,22 @@ async def test_cancel_before_tool_execution_does_not_call_executor():
     assert result is not None and result.data["cancelled"] is True
     assert ctx.executor.calls == []
     assert persisted == ["running", "cancelled"]
+
+
+@pytest.mark.asyncio
+async def test_shutdown_before_tool_execution_pauses_without_calling_executor():
+    ctx, _events, _messages, persisted, _progress, _logs = make_context(
+        {"ok": True}, shutting_down=True,
+    )
+    result = await execute_agent_tool_call(
+        ctx, "terminal", {"command": "pwd"}, "{}"
+    )
+    assert result is not None
+    assert result.data["shutdown"] is True
+    assert ctx.executor.calls == []
+    assert ctx.state["pending_tool"] is None
+    assert "manutenção" in ctx.state["pause_reason"].lower()
+    assert persisted == ["running", "paused"]
 
 
 @pytest.mark.asyncio

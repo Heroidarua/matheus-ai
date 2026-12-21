@@ -23,6 +23,8 @@ class AgentToolCallContext:
     is_file_creation_request: Callable[[str], bool]
     is_document_download_request: Callable[[str], bool]
     log: Callable[[str], None] = print
+    cancellation_requested: Callable[[], Awaitable[bool]] | None = None
+    shutdown_requested: Callable[[], Awaitable[bool]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,8 +53,41 @@ async def execute_agent_tool_call(
         state["terminal_calls_total"] = int(state.get("terminal_calls_total", 0)) + 1
         state["terminal_calls_this_run"] = int(state.get("terminal_calls_this_run", 0)) + 1
     await ctx.persist_job("running")
+    if ctx.cancellation_requested and await ctx.cancellation_requested():
+        state["pending_tool"] = None
+        await ctx.persist_job("cancelled")
+        return AgentToolCallResult(
+            "🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.",
+            {"model": ctx.model_name, "cancelled": True},
+        )
+
+    if ctx.shutdown_requested and await ctx.shutdown_requested():
+        state["pending_tool"] = None
+        state["pause_reason"] = "Worker encerrado para manutenção antes da execução da ferramenta."
+        await ctx.persist_job("paused")
+        return AgentToolCallResult(
+            "🟡 **Tarefa pausada para manutenção.** Nenhuma ferramenta foi iniciada; o checkpoint foi preservado para retomada.",
+            {"model": ctx.model_name, "shutdown": True},
+        )
+
     if await ctx.stop_if_cancelled():
         state["pending_tool"] = None
+
+        if ctx.cancellation_requested and await ctx.cancellation_requested():
+            await ctx.persist_job("cancelled")
+            return AgentToolCallResult(
+                "🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.",
+                {"model": ctx.model_name, "cancelled": True},
+            )
+
+        if ctx.shutdown_requested and await ctx.shutdown_requested():
+            state["pause_reason"] = "Worker encerrado para manutenção antes da execução da ferramenta."
+            await ctx.persist_job("paused")
+            return AgentToolCallResult(
+                "🟡 **Tarefa pausada para manutenção.** Nenhuma ferramenta foi iniciada; o checkpoint foi preservado para retomada.",
+                {"model": ctx.model_name, "shutdown": True},
+            )
+
         await ctx.persist_job("cancelled")
         return AgentToolCallResult(
             "🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.",

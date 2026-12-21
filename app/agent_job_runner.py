@@ -439,6 +439,8 @@ def build_agent_job_runner():
                     executor=tool_executor,
                     persist_job=persist_tool_job,
                     stop_if_cancelled=stop_if_cancelled,
+                    cancellation_requested=cancellation_requested,
+                    shutdown_requested=shutdown_requested,
                     publish_progress=emit_event,
                     is_file_creation_request=main.is_file_creation_request,
                     is_document_download_request=main.is_document_download_request,
