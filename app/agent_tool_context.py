@@ -21,7 +21,7 @@ class AgentToolContext:
     job_task: str
     loop_status: dict[str, str]
     generate_image_for_agent: Callable[..., Any]
-    publish_generated_image: Callable[..., Any]
+    emit_image: Callable[..., Any]
     events: list[dict[str, Any]]
     get_step_count: Callable[[], int]
     tool_web_search: Callable[..., Any]
@@ -37,12 +37,12 @@ class AgentToolContext:
     tool_web_fetch: Callable[..., Any]
     create_generated_file: Callable[..., Any]
     generated_files: list[dict[str, Any]]
-    publish_generated_file: Callable[..., Any]
+    emit_file: Callable[..., Any]
     is_terminal_tool_call_authorized: Callable[..., Any]
     terminal_required: bool
     increment_terminal_calls: Callable[[], None]
     terminal_calls_this_run: int
-    publish_terminal_preview: Callable[..., Any]
+    emit_event: Callable[..., Any]
     redact_terminal_preview: Callable[..., str]
     run_terminal_command: Callable[..., Any]
     terminal_session: Any
