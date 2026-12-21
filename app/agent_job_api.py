@@ -125,6 +125,8 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
     state = {
         "messages": messages,
         "conversation_id": payload.conversation_id or "default",
+        "response_length": payload.response_length,
+        "mode": payload.mode,
         "sources": [],
         "fetched_urls": [],
         "events": [],
