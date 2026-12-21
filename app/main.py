@@ -3125,9 +3125,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)) or file_download_followup_requested:
             if loop_messages and loop_messages[0].get("role") == "system":
                 if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
-                    loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + file_tool_instruction
+                    loop_messages[0]["content"] = str(loop_messages[0].get("content", "")) + "\n\n" + FILE_TOOL_INSTRUCTION
             else:
-                loop_messages.insert(0, {"role": "system", "content": file_tool_instruction})
+                loop_messages.insert(0, {"role": "system", "content": FILE_TOOL_INSTRUCTION})
 
         if job_id:
             await persist_job("running")

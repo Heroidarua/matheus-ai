@@ -2502,7 +2502,7 @@ const history = [];
         }
         // O modo Agente usa a fila persistente e pode continuar mesmo após
         // a conexão HTTP original terminar. Os outros modos mantêm o SSE atual.
-        if (currentMode === 'agente' && !files.length) {
+        if ((currentMode === 'agente' || /^(?:por favor[, ]*)?(?:faça|faz|crie|criar|construa|construir|implemente|implementar|corrija|corrigir|conserte|consertar|edite|editar|modifique|modificar|configure|configurar|acesse|acessar|abra|abrir|entre|entrar|envie|enviar|organize|organizar|execute|executar|rode|rodar|instale|instalar|publique|publicar|prepare|preparar|analise|analisar|verifique|verificar|pesquise|pesquisar)\b|^quero que (?:a )?ada-m?\s+(?:faça|crie|corrija|conserte|acesse|abra|execute|analise|verifique)\b/i.test(userText.trim())) && !files.length) {
           const priorMessages = history.slice(-12)
             .filter(item => item && ['user', 'assistant'].includes(item.role))
             .map(item => ({
