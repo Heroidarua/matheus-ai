@@ -3495,7 +3495,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             done_payload["artifact"] = artifact
                         yield "event: done\ndata: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
                     except Exception as stream_error:
-                        print(f"Agent SSE failed ({type(stream_error).__name__}): {str(stream_error)[:200]}")
+    import traceback
+    print(f"Agent SSE failed ({type(stream_error).__name__}): {str(stream_error)[:200]}")
+    traceback.print_exc()
                         yield "event: error\ndata: " + json.dumps({"detail": "A execução do agente falhou antes de concluir. Consulte os eventos do terminal exibidos acima."}, ensure_ascii=False) + "\n\n"
                 return StreamingResponse(completed_agent_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
             reply, data = await _run_web_loop()
