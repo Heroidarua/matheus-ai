@@ -156,7 +156,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
     if conn is None:
         items = _VOLATILE.get(owner_id, [])
         return next((dict(item) for item in reversed(items)
-                     if item.get("status") in {"paused", "running"}), None)
+                     if item.get("status") in {"queued", "paused", "running"}), None)
     try:
         with conn:
             with conn.cursor() as cur:
@@ -164,7 +164,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
                 cur.execute(
                     """SELECT id,task,status,state,created_at,updated_at
                        FROM ada_m_agent_jobs WHERE owner_id=%s
-                       AND status IN ('paused','running')
+                       AND status IN ('queued','paused','running')
                        ORDER BY updated_at DESC LIMIT 1""",
                     (owner_id,),
                 )
