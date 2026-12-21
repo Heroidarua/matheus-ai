@@ -154,14 +154,21 @@ class AgentWorker:
                 raise TypeError(
                     "O runtime deve retornar AgentWorkerResult com status e checkpoint explícitos."
                 )
+            final_state = dict(result.state)
+            final_status = result.status
+            # Close the race where cancellation arrives after the runner's last
+            # cooperative check but before its terminal checkpoint is committed.
+            if await cancellation_requested():
+                final_status = "cancelled"
+                final_state["cancel_requested"] = True
             saved = await asyncio.to_thread(
                 save_worker_checkpoint,
                 owner_id,
                 job_id,
                 self.worker_id,
                 result.task or task,
-                result.status,
-                result.state,
+                final_status,
+                final_state,
             )
             if not saved:
                 lease_lost.set()
