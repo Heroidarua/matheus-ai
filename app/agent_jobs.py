@@ -332,28 +332,9 @@ def recover_expired_jobs() -> dict[str, int]:
     """
     recovered = 0
     paused = 0
-    conn = _db()
+    conn = _db(required=True)
     if conn is None:
-        now = datetime.now(timezone.utc).timestamp()
-        for items in _VOLATILE.values():
-            for item in items:
-                if item.get("status") != "running" or item.get("lease_until", now + 1) > now:
-                    continue
-                state = item.get("state") or {}
-                if state.get("pending_tool"):
-                    item["status"] = "paused"
-                    state["checkpoint_note"] = (
-                        "Worker interrompido durante uma ferramenta; confirme o resultado "
-                        "antes de repetir qualquer ação."
-                    )
-                    paused += 1
-                else:
-                    item["status"] = "queued"
-                    recovered += 1
-                item["worker_id"] = None
-                item["lease_until"] = None
-                item["updated_at"] = datetime.now(timezone.utc).isoformat()
-        return {"requeued": recovered, "paused_for_review": paused}
+        raise RuntimeError("PostgreSQL persistente é obrigatório para recuperar tarefas do worker.")
     try:
         with conn:
             with conn.cursor() as cur:
