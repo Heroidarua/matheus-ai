@@ -20,6 +20,7 @@ from html.parser import HTMLParser
 import xml.etree.ElementTree as ET
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urljoin, urlparse, quote
 from zoneinfo import ZoneInfo
@@ -48,6 +49,7 @@ from app.companion import (
     update_companion_state,
 )
 from app.agent_tool_executor import AgentToolExecutor
+from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
@@ -3487,183 +3489,48 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
-        async def execute_generate_image(prompt: str, style: str, **_ignored: Any) -> dict[str, Any]:
-            loop_status["status"] = "Gerando imagem…"
-            try:
-                image_result = await generate_image_for_agent(
-                    prompt, style, rate_limit_key=str(session_id)
-                )
-                publish_generated_image(
-                    image_result.image_data, image_result.mime_type,
-                    prompt, image_result.model,
-                )
-                result = {
-                    "ok": True,
-                    "mime_type": image_result.mime_type,
-                    "model": image_result.model,
-                    "delivered_to_chat": True,
-                }
-                events.append({
-                    "step": step_count, "tool": "generate_image", "ok": True,
-                    "model": image_result.model, "mime_type": image_result.mime_type,
-                })
-                return result
-            except HTTPException as image_error:
-                events.append({
-                    "step": step_count, "tool": "generate_image", "ok": False,
-                    "error": str(image_error.status_code),
-                })
-                return {"ok": False, "error": str(image_error.detail)[:400]}
-
-        async def execute_web_search(query: str, limit: int, **_ignored: Any) -> dict[str, Any]:
-            loop_status["status"] = "Pesquisando…"
-            result = await tool_web_search(query, limit)
-            known_urls = {item.get("url") for item in sources}
-            for item in result.get("results", []):
-                if item.get("url") not in known_urls:
-                    sources.append(item)
-                    known_urls.add(item.get("url"))
-            return result
-
-        async def execute_spiderfoot_scan(target: str, **_ignored: Any) -> dict[str, Any]:
-            requested_target = extract_spiderfoot_target(str(job_task))
-            if (
-                not is_authorized_spiderfoot_request(str(job_task))
-                or requested_target != target
-            ):
-                return {
-                    "ok": False,
-                    "error": "SpiderFoot bloqueado: exige autorização explícita e correspondência exata com o alvo único do pedido original.",
-                }
-            loop_status["status"] = "Investigando com SpiderFoot…"
-            result = await run_spiderfoot_scan(target)
-            events.append({
-                "step": step_count, "tool": "spiderfoot_scan",
-                "target": target, "ok": bool(result.get("ok")),
-                "scan_id": result.get("scan_id"), "status": result.get("status"),
-                "total_events": result.get("total_events"),
-            })
-            return result
-
-        def execute_calculate(expression: str, **_ignored: Any) -> dict[str, Any]:
-            loop_status["status"] = "Calculando…"
-            return {"ok": True, "result": calcular_seguro(expression)}
-
-        async def execute_browser(action: str, **browser_args: Any) -> dict[str, Any]:
-            loop_status["status"] = "Navegando…"
-            result = await tool_browser_action(
-                browser_session_id, action=action, **browser_args
-            )
-            action_confirmed = bool(result.get("ok") and not result.get("fallback_used"))
-            if action == "open":
-                action_confirmed = action_confirmed and bool(result.get("url"))
-            elif action == "inspect":
-                action_confirmed = action_confirmed and isinstance(result.get("elements"), list)
-            elif action == "scroll":
-                action_confirmed = action_confirmed and all(
-                    isinstance(result.get(key), (int, float)) and not isinstance(result.get(key), bool)
-                    for key in ("requested_delta_y", "scroll_y_before", "scroll_y_after", "actual_delta_y")
-                )
-            if action_confirmed and action in required_browser_steps:
-                completed_browser_steps.add(action)
-            if not result.get("ok") and action == "open" and browser_args.get("url"):
-                browser_error = result.get("error", "Falha desconhecida no Chromium")
-                fallback = await tool_web_fetch(browser_args["url"])
-                if fallback.get("ok"):
-                    result = {
-                        "ok": True,
-                        "fallback_used": "web_fetch",
-                        "browser_interaction_available": False,
-                        "browser_error": browser_error,
-                        "url": fallback.get("url", browser_args["url"]),
-                        "text": fallback.get("text", ""),
-                        "note": "O Chromium falhou ao abrir a página. O texto foi obtido por web_fetch em modo somente leitura; cliques, formulários e navegação interativa não foram executados.",
-                    }
-            return result
-
-        async def execute_create_file(name: str, content: str, **_ignored: Any) -> dict[str, Any]:
-            loop_status["status"] = "Gerando arquivo para download…"
-            try:
-                file_metadata = await asyncio.to_thread(
-                    create_generated_file, session_id, name, content
-                )
-                generated_files.append(file_metadata)
-                publish_generated_file(file_metadata)
-                events.append({
-                    "step": step_count, "tool": "create_file", "ok": True,
-                    "file_name": file_metadata["file_name"], "file_id": file_metadata["id"],
-                })
-                return {"ok": True, "file": file_metadata}
-            except Exception as file_error:
-                events.append({
-                    "step": step_count, "tool": "create_file", "ok": False,
-                    "file_name": name, "error": type(file_error).__name__,
-                })
-                return {"ok": False, "error": str(file_error)[:400]}
-
-        async def execute_terminal(command: str, **_ignored: Any) -> dict[str, Any]:
+        def increment_terminal_calls() -> None:
             nonlocal terminal_calls
-            if not is_terminal_tool_call_authorized(
-                str(job_task), command, terminal_required=terminal_required
-            ):
-                return {
-                    "ok": False,
-                    "error": "Terminal bloqueado: a tarefa original não autoriza este comando ou ele excede as permissões de auditoria somente leitura.",
-                }
             terminal_calls += 1
-            loop_status["status"] = f"Executando comando de terminal {terminal_calls_this_run}…"
-            publish_terminal_preview({
-                "phase": "start", "step": step_count,
-                "command": redact_terminal_preview(command),
-                "status": "Comando enviado ao executor real. Aguardando a saída.",
-            })
-            result = await run_terminal_command(
-                terminal_session, command, on_event=forward_terminal_event
-            )
-            publish_terminal_preview({
-                "phase": "result", "step": step_count,
-                "stdout": redact_terminal_preview(result.get("stdout")),
-                "stderr": redact_terminal_preview(result.get("stderr")),
-                "exit_code": result.get("exit_code"), "ok": result.get("ok"),
-                "error": redact_terminal_preview(result.get("error")),
-                "status": result.get("message") or result.get("error") or "",
-            })
-            print(f"[webloop] terminal step={terminal_calls_total} total -> {str(result)[:300]}")
-            return result
 
-        async def execute_web_fetch(url: str, **_ignored: Any) -> dict[str, Any]:
-            if len(fetched_urls) >= WEB_MAX_FETCHES:
-                return {"ok": False, "error": "Limite de 5 páginas lidas nesta pergunta atingido"}
-            loop_status["status"] = "Lendo a página…"
-            fetched_urls.add(url)
-            result = await tool_web_fetch(url)
-            if not result.get("ok") and re.search(
-                r"Timeout|HTTP (?:502|503|504)|ConnectError|ReadError|RemoteProtocolError",
-                str(result.get("error", "")),
-                re.IGNORECASE,
-            ):
-                fetch_error = result.get("error", "Falha transitória na leitura")
-                browser_fallback = await tool_browser_action(browser_session_id, "open", url=url)
-                if browser_fallback.get("ok"):
-                    result = {
-                        "ok": True,
-                        "fallback_used": "browser",
-                        "web_fetch_error": fetch_error,
-                        "browser_result": browser_fallback,
-                        "note": "web_fetch falhou; a página foi aberta pelo Chromium como alternativa.",
-                    }
-            return result
-
-        tool_executor = AgentToolExecutor({
-            "generate_image": execute_generate_image,
-            "web_search": execute_web_search,
-            "spiderfoot_scan": execute_spiderfoot_scan,
-            "calculate": execute_calculate,
-            "browser": execute_browser,
-            "create_file": execute_create_file,
-            "terminal": execute_terminal,
-            "web_fetch": execute_web_fetch,
-        })
+        tool_context = SimpleNamespace(
+            asyncio=asyncio,
+            HTTPException=HTTPException,
+            session_id=session_id,
+            job_task=job_task,
+            loop_status=loop_status,
+            generate_image_for_agent=generate_image_for_agent,
+            publish_generated_image=publish_generated_image,
+            events=events,
+            get_step_count=lambda: step_count,
+            tool_web_search=tool_web_search,
+            sources=sources,
+            extract_spiderfoot_target=extract_spiderfoot_target,
+            is_authorized_spiderfoot_request=is_authorized_spiderfoot_request,
+            run_spiderfoot_scan=run_spiderfoot_scan,
+            calcular_seguro=calcular_seguro,
+            tool_browser_action=tool_browser_action,
+            browser_session_id=browser_session_id,
+            required_browser_steps=required_browser_steps,
+            completed_browser_steps=completed_browser_steps,
+            tool_web_fetch=tool_web_fetch,
+            create_generated_file=create_generated_file,
+            generated_files=generated_files,
+            publish_generated_file=publish_generated_file,
+            is_terminal_tool_call_authorized=is_terminal_tool_call_authorized,
+            terminal_required=terminal_required,
+            increment_terminal_calls=increment_terminal_calls,
+            terminal_calls_this_run=terminal_calls_this_run,
+            publish_terminal_preview=publish_terminal_preview,
+            redact_terminal_preview=redact_terminal_preview,
+            run_terminal_command=run_terminal_command,
+            terminal_session=terminal_session,
+            forward_terminal_event=forward_terminal_event,
+            terminal_calls_total=terminal_calls_total,
+            fetched_urls=fetched_urls,
+            web_max_fetches=WEB_MAX_FETCHES,
+        )
+        tool_executor = AgentToolExecutor(build_agent_tool_handlers(tool_context))
 
         while True:
             if await stop_if_cancelled():
