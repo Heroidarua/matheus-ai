@@ -1,6 +1,6 @@
 [Unit]
 Description=ADA-M Autonomous Agent Worker
-After=network-online.target
+After=network-online.target ada-m.service
 Wants=network-online.target
 
 [Service]
