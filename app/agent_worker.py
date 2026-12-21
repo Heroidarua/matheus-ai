@@ -156,11 +156,14 @@ class AgentWorker:
                 )
             final_state = dict(result.state)
             final_status = result.status
-            # Close the race where cancellation arrives after the runner's last
-            # cooperative check but before its terminal checkpoint is committed.
             if await cancellation_requested():
                 final_status = "cancelled"
                 final_state["cancel_requested"] = True
+            elif await shutdown_requested():
+                final_status = "paused"
+                final_state["pause_reason"] = (
+                    "Worker encerrado para manutenção; checkpoint preservado."
+                )
             saved = await asyncio.to_thread(
                 save_worker_checkpoint,
                 owner_id,
