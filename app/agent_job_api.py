@@ -171,7 +171,7 @@ async def resume_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
     job = await __import__("asyncio").to_thread(get_job, owner_id, job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
-    if job["status"] != "paused":
+    if job["status"] not in {"paused", "budget_exhausted"}:
         raise HTTPException(status_code=409, detail="Somente tarefas pausadas podem ser retomadas.")
     state = dict(job.get("state") or {})
     if state.get("pending_tool"):
