@@ -18,7 +18,7 @@ def make_context(result, *, task="pesquise algo", cancelled=False):
     state = {
         "pending_tool": None, "step_count": 2,
         "terminal_calls_total": 3, "terminal_calls_this_run": 0,
-        "generated_files": [],
+        "generated_files": [], "pause_reason": "",
     }
     data = {"model": "test-model"}
     async def persist(status):
@@ -66,7 +66,25 @@ async def test_cancel_before_tool_execution_does_not_call_executor():
     result = await execute_agent_tool_call(ctx, "terminal", {"command": "pwd"}, "{}")
     assert result is not None and result.data["cancelled"] is True
     assert ctx.executor.calls == []
-    assert persisted == ["running"]
+    assert persisted == ["running", "cancelled"]
+
+
+@pytest.mark.asyncio
+async def test_uncertain_tool_outcome_pauses_and_preserves_pending_intent():
+    ctx, _events, _messages, persisted, progress, _logs = make_context(
+        {"ok": False, "uncertain": True, "error": "connection lost"},
+    )
+    result = await execute_agent_tool_call(
+        ctx, "terminal", {"command": "deploy"}, '{"tool":"terminal"}'
+    )
+    assert result is not None
+    assert result.data["tool_outcome_uncertain"] is True
+    assert ctx.state["pending_tool"] == {
+        "name": "terminal", "args": {"command": "deploy"}
+    }
+    assert persisted == ["running", "paused"]
+    assert "incerto" in ctx.state["pause_reason"].lower()
+    assert progress[-1]["uncertain"] is True
 
 
 @pytest.mark.asyncio
