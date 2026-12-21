@@ -54,7 +54,7 @@ from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
 from app.agent_job_controller import AgentJobController
 from app.agent_event_sink import AgentEventSink
-from app.agent_runtime_helpers import FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
+from app.agent_runtime_helpers import build_tool_execution_event, FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
@@ -3767,26 +3767,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "role": "user",
                 "content": "Resultado da ferramenta:\n" + json.dumps(result, ensure_ascii=False),
             })
-            events.append({
-                "step": step_count,
-                "tool": name,
-                "action": args.get("action") if name == "browser" else None,
-                "command": args.get("command") if name == "terminal" else None,
-                "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
-                "exit_code": result.get("exit_code") if isinstance(result, dict) else None,
-                "error": result.get("error") if isinstance(result, dict) else None,
-                "browser_evidence": ({
-                    "url": result.get("url"),
-                    "title": result.get("title"),
-                    "requested_delta_y": result.get("requested_delta_y"),
-                    "scroll_y_before": result.get("scroll_y_before"),
-                    "scroll_y_after": result.get("scroll_y_after"),
-                    "actual_delta_y": result.get("actual_delta_y"),
-                    "scrolled": result.get("scrolled"),
-                    "visible_text": str(result.get("visible_text") or "")[:1200],
-                    "elements": (result.get("elements") or [])[:12] if isinstance(result.get("elements"), list) else [],
-                } if name == "browser" and isinstance(result, dict) else None),
-            })
+            events.append(build_tool_execution_event(name, args, result, step_count))
             # Um arquivo solicitado foi salvo e confirmado: não deixe o modelo
             # continuar chamando create_file nem gerar anexos de exemplo.
             if (
