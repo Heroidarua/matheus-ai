@@ -98,3 +98,28 @@ async def test_browser_handler_forwards_arguments_and_records_confirmed_step():
         {"url": "https://example.com", "wait_until": "domcontentloaded"},
     )]
     assert context.completed_browser_steps == {"open"}
+
+
+@pytest.mark.asyncio
+async def test_image_handler_uses_injected_domain_error_not_fastapi_exception():
+    class ImageGenerationError(Exception):
+        status_code = 429
+        detail = "Limite de geração atingido"
+
+    async def generate_image(*args, **kwargs):
+        raise ImageGenerationError("rate limited")
+
+    context = SimpleNamespace(
+        loop_status={},
+        generate_image_for_agent=generate_image,
+        emit_image=lambda *args: pytest.fail("image must not be emitted"),
+        events=[],
+        get_step_count=lambda: 2,
+        image_error_type=ImageGenerationError,
+    )
+    handlers = build_agent_tool_handlers(context)
+
+    result = await handlers["generate_image"](prompt="paisagem", style="realista")
+
+    assert result == {"ok": False, "error": "Limite de geração atingido"}
+    assert context.events[-1]["error"] == "429"
