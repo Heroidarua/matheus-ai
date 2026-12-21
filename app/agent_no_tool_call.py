@@ -116,10 +116,20 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                 return AgentNoToolCallResult(False, reply, ctx.data)
             except Exception as exc:
                 print(f"[document_download] create failed ({type(exc).__name__}): {str(exc)[:240]}")
+                if not isinstance(exc, (ValueError, TypeError)):
+                    ctx.state["pending_tool"] = {"name": "create_file", "args": {"name": name}}
+                    reason = "A criação do PDF teve resultado incerto; confira se o arquivo foi salvo antes de repetir."
+                    ctx.set_pause_reason(reason)
+                    await ctx.persist_job("paused")
+                    return AgentNoToolCallResult(
+                        False,
+                        "⚠️ O armazenamento não confirmou a criação do PDF. O arquivo pode ter sido salvo; "
+                        "verifique a lista de arquivos antes de autorizar uma nova tentativa. A tarefa foi pausada.",
+                        ctx.data,
+                    )
                 return AgentNoToolCallResult(
                     False,
-                    "❌ Consegui produzir o conteúdo, mas não consegui salvar o PDF. "
-                    "Não vou afirmar que o arquivo foi criado. Verifique o armazenamento de arquivos e tente novamente.",
+                    "❌ Não consegui salvar o PDF por um erro de validação. Nenhum sucesso foi informado.",
                     ctx.data,
                 )
         attempts = int(state.get("document_content_attempts", 0))
@@ -223,10 +233,20 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                     "status": "Falhou — o armazenamento não confirmou a criação.",
                 })
                 print(f"[create_file] text fallback failed ({type(exc).__name__}): {str(exc)[:240]}")
+                if not isinstance(exc, (ValueError, TypeError)):
+                    ctx.state["pending_tool"] = {"name": "create_file", "args": {"name": name}}
+                    reason = "A gravação do arquivo teve resultado incerto; confira se ele foi salvo antes de repetir."
+                    ctx.set_pause_reason(reason)
+                    await ctx.persist_job("paused")
+                    return AgentNoToolCallResult(
+                        False,
+                        "⚠️ O armazenamento não confirmou a gravação. O arquivo pode ter sido salvo; "
+                        "verifique a lista de arquivos antes de autorizar uma nova tentativa. A tarefa foi pausada.",
+                        ctx.data,
+                    )
                 return AgentNoToolCallResult(
                     False,
-                    "❌ Consegui produzir o conteúdo, mas o armazenamento não confirmou a criação do arquivo. "
-                    "Nenhum link será apresentado como sucesso.",
+                    "❌ O conteúdo não passou pela validação de armazenamento. Nenhum link foi apresentado.",
                     ctx.data,
                 )
 
