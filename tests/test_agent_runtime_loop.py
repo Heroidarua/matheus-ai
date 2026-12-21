@@ -39,8 +39,8 @@ async def test_runtime_loop_executes_tool_then_returns_final_answer():
     async def resolve_no_tool(result):
         return False, result.content, result.data
 
-    async def execute_tool(name, args, content):
-        executed.append((name, args, content))
+    async def execute_tool(name, args, content, data):
+        executed.append((name, args, content, data)
         return True, "", {}
 
     ctx = AgentRuntimeLoopContext(
@@ -62,7 +62,7 @@ async def test_runtime_loop_executes_tool_then_returns_final_answer():
     result = await run_agent_runtime_loop(ctx)
 
     assert result.reply == "Concluído"
-    assert executed == [("web_search", {"query": "x"}, "tool call")]
+    assert executed == [("web_search", {"query": "x"}, "tool call", {"choices": [{"message": {"content": "tool call"}}]})]
     assert statuses == ["Pesquisando…", "Processando…"]
     assert requested_tool_modes == [True, True]
 
@@ -81,7 +81,7 @@ async def test_runtime_loop_disables_tools_for_file_content_fallback():
     async def resolve_no_tool(result):
         return False, result.content, result.data
 
-    async def execute_tool(name, args, content):
+    async def execute_tool(name, args, content, data):
         raise AssertionError("No tool should execute")
 
     ctx = AgentRuntimeLoopContext(
