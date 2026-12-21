@@ -47,6 +47,5 @@ class AgentToolContext:
     run_terminal_command: Callable[..., Any]
     terminal_session: Any
     forward_terminal_event: Callable[..., Any]
-    terminal_calls_total: int
     fetched_urls: set[str]
     web_max_fetches: int
