@@ -9,6 +9,7 @@ def test_agent_tool_context_is_an_explicit_runtime_contract():
     assert {
         "session_id",
         "job_task",
+        "image_error_type",
         "loop_status",
         "tool_web_search",
         "tool_browser_action",
@@ -30,6 +31,7 @@ def test_agent_tool_context_does_not_capture_http_transport_or_secrets():
         "authorization_header",
         "api_key",
         "provider_secret",
+        "HTTPException",
     })
 
 
