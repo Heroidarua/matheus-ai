@@ -3305,7 +3305,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         async def resolve_runtime_no_tool(turn_result):
             nonlocal browser_recovery_attempts, document_content_attempts
             nonlocal file_content_fallback_attempts, malformed_tool_retries
-            nonlocal step_count, pause_reason
+            nonlocal step_count, pause_reason, pending_tool
             def set_pause_reason(value: str) -> None:
                 nonlocal pause_reason
                 pause_reason = value
@@ -3495,7 +3495,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                             done_payload["artifact"] = artifact
                         yield "event: done\ndata: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
                     except Exception as stream_error:
+                        import traceback
                         print(f"Agent SSE failed ({type(stream_error).__name__}): {str(stream_error)[:200]}")
+                        traceback.print_exc()
                         yield "event: error\ndata: " + json.dumps({"detail": "A execução do agente falhou antes de concluir. Consulte os eventos do terminal exibidos acima."}, ensure_ascii=False) + "\n\n"
                 return StreamingResponse(completed_agent_stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
             reply, data = await _run_web_loop()
