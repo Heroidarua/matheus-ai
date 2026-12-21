@@ -48,3 +48,7 @@ Cada sessão recebe contexto Chromium isolado, uma aba por padrão e expiração
 O serviço oferece as ações autenticadas `network_start`, `network_status` e `network_stop` na rota `/v1/action`. O modo `full` é o padrão e gera HAR 1.2 com URL e query integrais, cabeçalhos HTTP, cookies, corpos de requisição/resposta, status e redirecionamentos para chamadas `fetch`/`xhr`/document.
 
 A captura é temporária e fica na memória da sessão. Limites operacionais: 40 eventos, 8 MiB de payload total por sessão e 512 KiB por corpo individual; conteúdos maiores são marcados como truncados. Fechar a sessão ou reiniciar o serviço descarta os dados. O HAR completo pode conter tokens, cookies, credenciais e dados pessoais.
+
+
+### Tratamento de CAPTCHA
+As ações de navegação e interação retornam automaticamente o objeto `captcha` e o sinal `automation_paused`. Quando `automation_paused=true`, a ADA-M deve parar a sequência, informar o provedor identificado e aguardar uma nova instrução explícita do usuário. O serviço não resolve desafios nem simula validação humana.

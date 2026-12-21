@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response
-from captcha_detection import detect_captcha
+from captcha_detection import captcha_action_metadata, detect_captcha
 
 logger = logging.getLogger("ada_browser.audit")
 API_KEY = os.getenv("ADA_BROWSER_API_KEY", "").strip()
@@ -309,6 +309,14 @@ async def extract_page_content(page: Page) -> dict[str, Any]:
         };
     }""")
 
+
+async def attach_captcha_status(page: Page, result: dict[str, Any]) -> dict[str, Any]:
+    """Attach automatic CAPTCHA detection to a completed browser action."""
+    captcha = await detect_captcha(page)
+    result["captcha"] = captcha
+    result.update(captcha_action_metadata(captcha))
+    return result
+
 def safe_log_url(value: str) -> str:
     """Keep query strings and fragments out of operational logs."""
     try:
@@ -391,7 +399,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
         page = session.pages[session.active_page]
         try:
             if payload.action == "captcha_check":
-                return {"ok": True, "url": page.url, "captcha": await detect_captcha(page)}
+                return await attach_captcha_status(page, {"ok": True, "url": page.url})
             if payload.action == "network_start":
                 session.network_events.clear()
                 session.network_request_index.clear()
@@ -432,11 +440,11 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                 }
                 if not readable:
                     result["note"] = "A resposta não é uma página textual legível; nenhum conteúdo binário foi enviado ao agente."
-                return result
+                return await attach_captcha_status(page, result)
             if payload.action == "inspect":
                 elements = await page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").evaluate_all("""els => els.filter(el => el.getClientRects().length).slice(0, 80).map((el, index) => ({index, tag: el.tagName.toLowerCase(), text: (el.innerText || el.value || el.getAttribute("aria-label") || "").trim().replace(/\\s+/g, " ").slice(0, 180), role: el.getAttribute("role") || "", aria_label: el.getAttribute("aria-label") || "", href: el.getAttribute("href") || "", type: el.getAttribute("type") || "", name: el.getAttribute("name") || "", placeholder: el.getAttribute("placeholder") || ""}))""")
                 logger.info("browser_inspect_complete request_id=%s url=%s visible_elements=%d", request_id, safe_log_url(page.url), len(elements))
-                return {"ok": True, "url": page.url, "title": (await page.title())[:300], "elements": elements}
+                return await attach_captcha_status(page, {"ok": True, "url": page.url, "title": (await page.title())[:300], "elements": elements})
             if payload.action == "hover":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação hover exige selector ou index obtido em inspect.")
@@ -473,13 +481,13 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                     }
                     return lines.join("\\n").slice(0, 5000);
                 }""")
-                return {
+                return await attach_captcha_status(page, {
                     "ok": True,
                     "action": "scroll",
                     "url": page.url,
                     "title": (await page.title())[:300],
                     **build_scroll_evidence(payload.delta_y, scroll_y_before, scroll_y_after, visible_text),
-                }
+                })
             if payload.action == "click":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação click exige selector ou index obtido em inspect.")
@@ -492,28 +500,28 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
                 await page.wait_for_timeout(250)
                 extracted = await extract_page_content(page)
                 logger.info("browser_click_complete request_id=%s final_url=%s title=%r extracted_chars=%d", request_id, safe_log_url(page.url), extracted["title"][:160], len(extracted["text"]))
-                return {"ok": True, "url": page.url, **extracted}
+                return await attach_captcha_status(page, {"ok": True, "url": page.url, **extracted})
             if payload.action == "fill":
                 if not payload.selector and payload.index is None:
                     raise HTTPException(status_code=400, detail="A ação fill exige selector ou index.")
                 target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
                 await target.fill(payload.text or "")
-                return {"ok": True, "filled": True, "selector": payload.selector}
+                return await attach_captcha_status(page, {"ok": True, "filled": True, "selector": payload.selector})
             if payload.action == "select":
                 if (not payload.selector and payload.index is None) or payload.value is None:
                     raise HTTPException(status_code=400, detail="A ação select exige selector ou index e value.")
                 target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
                 selected = await target.select_option(value=payload.value)
-                return {"ok": True, "selected": selected}
+                return await attach_captcha_status(page, {"ok": True, "selected": selected})
             if payload.action == "press":
                 if (not payload.selector and payload.index is None) or not payload.key:
                     raise HTTPException(status_code=400, detail="A ação press exige selector ou index e key.")
                 target = page.locator(payload.selector).first if payload.selector else page.locator("a:visible,button:visible,input:visible,textarea:visible,select:visible,[role=button]:visible,[role=link]:visible").nth(payload.index)
                 await target.press(payload.key)
-                return {"ok": True, "pressed": payload.key}
+                return await attach_captcha_status(page, {"ok": True, "pressed": payload.key})
             if payload.action == "text":
                 extracted = await extract_page_content(page)
-                return {"ok": True, "url": page.url, **extracted}
+                return await attach_captcha_status(page, {"ok": True, "url": page.url, **extracted})
             if payload.action == "screenshot":
                 image = await page.screenshot(type="png", full_page=payload.full_page, animations="disabled")
                 if len(image) > 5 * 1024 * 1024:
@@ -542,7 +550,7 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             elif payload.action == "refresh":
                 await page.reload(wait_until="domcontentloaded", timeout=ACTION_TIMEOUT_MS)
             extracted = await extract_page_content(page)
-            return {"ok": True, "url": page.url, **extracted}
+            return await attach_captcha_status(page, {"ok": True, "url": page.url, **extracted})
         except HTTPException as exc:
             logger.warning("browser_action_http_error request_id=%s action=%s status=%s detail=%r", request_id, payload.action, exc.status_code, str(exc.detail)[:200])
             raise

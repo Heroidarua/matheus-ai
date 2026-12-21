@@ -130,3 +130,13 @@ async def detect_captcha(page: Any) -> dict[str, Any]:
             if detected else "Nenhum sinal de CAPTCHA foi identificado."
         ),
     }
+
+
+def captcha_action_metadata(captcha: dict[str, Any]) -> dict[str, Any]:
+    """Return an explicit pause instruction for the browser-agent layer."""
+    if captcha.get("detected"):
+        return {
+            "automation_paused": True,
+            "next_step": "request_human_verification",
+        }
+    return {"automation_paused": False}

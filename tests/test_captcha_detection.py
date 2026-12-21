@@ -65,3 +65,16 @@ async def test_challenge_detected_from_iframe_url():
     assert result["detected"] is True
     assert result["provider"] == "hcaptcha"
     assert result["evidence"][0]["source"] == "iframe"
+
+
+def test_detected_captcha_marks_browser_action_as_paused():
+    metadata = captcha_detection.captcha_action_metadata({"detected": True, "provider": "hcaptcha"})
+    assert metadata == {
+        "automation_paused": True,
+        "next_step": "request_human_verification",
+    }
+
+
+def test_clear_page_does_not_pause_browser_action():
+    metadata = captcha_detection.captcha_action_metadata({"detected": False, "provider": None})
+    assert metadata == {"automation_paused": False}
