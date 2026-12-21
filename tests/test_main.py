@@ -23,19 +23,19 @@ def test_public_seo_endpoints():
 
     home = client.get("/")
     assert home.status_code == 200
-    assert "assistente de inteligência artificial" in home.text.lower()
-    assert "assinatura ativa" in home.text.lower()
-    assert "r$ 20,00" in home.text.lower()
-    assert "inteligência artificial grátis" not in home.text.lower()
-    assert "sem cadastro" not in home.text.lower()
+    assert "sobre a ada-m: inteligência sem filtros, entrega total" in home.text.lower()
+    assert "navegação web ativa" in home.text.lower()
+    assert "pesquisa em tempo real e atualizada" in home.text.lower()
+    assert "auditoria de código e segurança" in home.text.lower()
+    assert "direta. profunda. autônoma." in home.text.lower()
 
     about = client.get("/sobre")
     assert about.status_code == 200
-    assert "acesso por assinatura" in about.text.lower()
-    assert "assinatura ativa" in about.text.lower()
-    assert "r$ 20,00" in about.text.lower()
-    assert "inteligência artificial grátis" not in about.text.lower()
-    assert "sem cadastro" not in about.text.lower()
+    assert "sobre a ada-m: inteligência sem filtros, entrega total" in about.text.lower()
+    assert "navegação web ativa" in about.text.lower()
+    assert "pesquisa em tempo real e atualizada" in about.text.lower()
+    assert "auditoria de código e segurança" in about.text.lower()
+    assert "direta. profunda. autônoma." in about.text.lower()
 
 
 
