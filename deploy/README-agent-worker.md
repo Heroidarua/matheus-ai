@@ -38,7 +38,8 @@ reconciliação explícita de ações com resultado incerto. Jobs antigos com st
 - `POST /api/agent/jobs` — cria uma tarefa `queued`.
 - `GET /api/agent/jobs/{id}` — consulta estado, eventos, arquivos e checkpoint.
 - `POST /api/agent/jobs/{id}/cancel` — solicita cancelamento cooperativo.
-- `POST /api/agent/jobs/{id}/resume` — retoma tarefa pausada sem ferramenta pendente.
+- `POST /api/agent/jobs/{id}/resume` — retoma tarefa pausada ou com orçamento esgotado, sem ferramenta pendente.
+- `POST /api/agent/jobs/resume-latest` — retoma ou acompanha a última tarefa ativa ao receber `continuar` no chat.
 - `POST /api/agent/jobs/{id}/reconcile` — exige confirmação explícita do usuário antes de liberar uma ação de resultado incerto.
 
 O worker usa o ID estável da sessão como proprietário, reconstrói o Chromium a
