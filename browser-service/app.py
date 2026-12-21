@@ -25,7 +25,7 @@ from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
 from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response
-from captcha_detection import detect_captcha
+from captcha_detection import captcha_action_metadata, detect_captcha
 
 logger = logging.getLogger("ada_browser.audit")
 API_KEY = os.getenv("ADA_BROWSER_API_KEY", "").strip()
@@ -314,11 +314,7 @@ async def attach_captcha_status(page: Page, result: dict[str, Any]) -> dict[str,
     """Attach automatic CAPTCHA detection to a completed browser action."""
     captcha = await detect_captcha(page)
     result["captcha"] = captcha
-    if captcha.get("detected"):
-        result["automation_paused"] = True
-        result["next_step"] = "request_human_verification"
-    else:
-        result["automation_paused"] = False
+    result.update(captcha_action_metadata(captcha))
     return result
 
 def safe_log_url(value: str) -> str:
