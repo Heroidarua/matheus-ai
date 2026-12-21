@@ -117,3 +117,25 @@ async def test_browser_evidence_is_checkpointed_after_each_action_result():
     assert len(persisted) == 2
     assert len(events) == 2
     assert all(item["ok"] and item["confirmed"] for item in persisted)
+
+
+@pytest.mark.asyncio
+async def test_browser_action_with_missing_evidence_is_not_checkpointed_as_confirmed():
+    persisted = []
+
+    async def incomplete_open(_session, **_kwargs):
+        return {"ok": True, "title": "No URL returned"}
+
+    async def persist(result, confirmed):
+        persisted.append((dict(result), confirmed))
+
+    ctx, _calls, _events, _messages, _completed = make_context(
+        action=incomplete_open,
+        persist=persist,
+    )
+    result = await prepare_required_browser_execution(ctx)
+
+    assert result is not None
+    assert result.data["browser_error"]
+    assert len(persisted) == 1
+    assert persisted[0][1] is False
