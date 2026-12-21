@@ -502,12 +502,21 @@ def build_agent_job_runner():
             )
         )
         if browser_result is not None:
-            status = "cancelled" if browser_result.data.get("cancelled") else "completed"
-            if status == "completed" and browser_result.data.get("browser_error"):
+            if await shutdown_requested():
                 status = "paused"
-                pause_reason = "O Chromium não confirmou a ação obrigatória."
+                pause_reason = "Worker encerrado para manutenção; checkpoint do navegador preservado."
+                reply = "🟡 **Tarefa pausada para manutenção.** O checkpoint foi preservado; envie continuar após o worker voltar."
+            elif browser_result.data.get("cancelled"):
+                status = "cancelled"
+                reply = browser_result.reply
+            else:
+                status = "completed"
+                reply = browser_result.reply
+                if browser_result.data.get("browser_error"):
+                    status = "paused"
+                    pause_reason = "O Chromium não confirmou a ação obrigatória."
             final_state = sync_state()
-            final_state["reply"] = browser_result.reply
+            final_state["reply"] = reply
             return AgentWorkerResult(status, final_state, task)
 
         runtime_result = await run_agent_runtime_loop(
@@ -529,9 +538,11 @@ def build_agent_job_runner():
             )
         )
 
+        final_reply = runtime_result.reply
         if await shutdown_requested():
             terminal_status = "paused"
             pause_reason = "Worker encerrado para manutenção; checkpoint salvo para retomada."
+            final_reply = "🟡 **Tarefa pausada para manutenção.** O checkpoint foi preservado; envie continuar após o worker voltar."
         elif await cancellation_requested() or runtime_result.data.get("cancelled"):
             terminal_status = "cancelled"
             runtime_state["cancel_requested"] = True
@@ -542,7 +553,7 @@ def build_agent_job_runner():
             terminal_status = "paused"
 
         final_state = sync_state()
-        final_state["reply"] = runtime_result.reply
+        final_state["reply"] = final_reply
         final_state["model"] = str(runtime_result.data.get("model") or active_model_name)
         final_state["result_data"] = {
             key: value for key, value in runtime_result.data.items()
