@@ -52,6 +52,7 @@ from app.agent_model_client import AgentModelClient
 from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
+from app.agent_job_controller import AgentJobController
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
@@ -3131,52 +3132,57 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 create_agent_job, session_id, job_task, initial_state
             )
 
-        async def persist_job(status: str) -> None:
-            if not job_id:
-                return
+        def build_job_checkpoint(status: str) -> dict[str, Any]:
+            nonlocal pause_reason
             execution_state.terminal_calls_total = terminal_calls_total
             execution_state.step_count = step_count
             execution_state.pending_tool = pending_tool
             execution_state.pause_reason = pause_reason
-            state = execution_state.checkpoint(
+            if status == "cancelled":
+                pause_reason = "Cancelamento solicitado pelo usuário."
+                execution_state.pause_reason = pause_reason
+            return execution_state.checkpoint(
                 messages=loop_messages,
                 sources=sources,
                 fetched_urls=fetched_urls,
                 cancel_requested=status == "cancelled",
             )
+
+        async def persist_job_status(status: str, state: dict[str, Any]) -> None:
             await asyncio.to_thread(
                 save_agent_job, session_id, job_id, job_task, status, state
             )
 
-        async def stop_if_cancelled() -> bool:
-            nonlocal pause_reason
-            if not job_id:
-                return False
-            requested = await asyncio.to_thread(
+        async def cancellation_requested() -> bool:
+            return await asyncio.to_thread(
                 is_agent_job_cancellation_requested, session_id, job_id
             )
-            if not requested:
-                return False
-            pause_reason = "Cancelamento solicitado pelo usuário."
-            execution_state.terminal_calls_total = terminal_calls_total
-            execution_state.step_count = step_count
-            execution_state.pending_tool = pending_tool
-            execution_state.pause_reason = pause_reason
-            state = execution_state.checkpoint(
-                messages=loop_messages,
-                sources=sources,
-                fetched_urls=fetched_urls,
-                pause_reason=pause_reason,
-                cancel_requested=True,
-            )
+
+        async def finalize_cancellation(state: dict[str, Any]) -> None:
             await asyncio.to_thread(
                 finalize_agent_job_cancellation, session_id, job_id, job_task, state
             )
+
+        async def notify_cancelled() -> None:
             publish_terminal_preview({
                 "event": "progress", "phase": "agent_cancelled",
                 "status": "Tarefa cancelada com segurança entre etapas.",
             })
-            return True
+
+        job_controller = AgentJobController(
+            job_id=job_id,
+            checkpoint=build_job_checkpoint,
+            persist=persist_job_status,
+            cancellation_requested=cancellation_requested,
+            finalize_cancellation=finalize_cancellation,
+            on_cancelled=notify_cancelled,
+        )
+
+        async def persist_job(status: str) -> None:
+            await job_controller.persist_status(status)
+
+        async def stop_if_cancelled() -> bool:
+            return await job_controller.stop_if_cancelled()
 
         file_tool_instruction = (
             "FERRAMENTA DE ARQUIVOS create_file: quando o usuário pedir um arquivo para baixar, "
