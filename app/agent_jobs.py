@@ -405,3 +405,78 @@ def save_worker_checkpoint(
                 return cur.rowcount == 1
     finally:
         conn.close()
+
+
+def get_job(owner_id: str, job_id: str) -> dict[str, Any] | None:
+    """Read one durable job without exposing jobs owned by another account."""
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para consultar tarefas do worker.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """SELECT id,task,status,state,created_at,updated_at,
+                              worker_id,lease_until,heartbeat_at,attempts
+                       FROM ada_m_agent_jobs
+                       WHERE id=%s AND owner_id=%s LIMIT 1""",
+                    (job_id, owner_id),
+                )
+                row = cur.fetchone()
+        if not row:
+            return None
+        state = row[3] if isinstance(row[3], dict) else json.loads(row[3] or "{}")
+        return {
+            "id": row[0], "task": row[1], "status": row[2], "state": state,
+            "created_at": row[4].isoformat() if row[4] else None,
+            "updated_at": row[5].isoformat() if row[5] else None,
+            "worker_id": row[6],
+            "lease_until": row[7].isoformat() if row[7] else None,
+            "heartbeat_at": row[8].isoformat() if row[8] else None,
+            "attempts": row[9],
+        }
+    finally:
+        conn.close()
+
+
+def request_job_cancellation(owner_id: str, job_id: str) -> str:
+    """Cancel queued/paused jobs immediately; signal running jobs cooperatively.
+
+    A running tool call is not force-killed: the runtime must observe the
+    cancel_requested checkpoint between tool calls before stopping safely.
+    """
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para cancelar tarefas do worker.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET status=CASE
+                             WHEN status IN ('queued','paused') THEN 'cancelled'
+                             ELSE status END,
+                           state=CASE
+                             WHEN status='running'
+                             THEN jsonb_set(COALESCE(state,'{}'::jsonb),
+                                            '{cancel_requested}','true'::jsonb,true)
+                             ELSE COALESCE(state,'{}'::jsonb) END,
+                           worker_id=CASE WHEN status IN ('queued','paused') THEN NULL ELSE worker_id END,
+                           lease_until=CASE WHEN status IN ('queued','paused') THEN NULL ELSE lease_until END,
+                           heartbeat_at=CASE WHEN status IN ('queued','paused') THEN NULL ELSE heartbeat_at END,
+                           updated_at=NOW()
+                       WHERE id=%s AND owner_id=%s
+                         AND status IN ('queued','paused','running')
+                       RETURNING status""",
+                    (job_id, owner_id),
+                )
+                row = cur.fetchone()
+        if not row:
+            return "not_found_or_finished"
+        if row[0] == "cancelled":
+            return "cancelled"
+        return "cancellation_requested"
+    finally:
+        conn.close()
