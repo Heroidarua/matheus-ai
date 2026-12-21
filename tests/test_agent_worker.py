@@ -1,0 +1,73 @@
+import asyncio
+
+import app.agent_worker as worker_module
+from app.agent_worker import AgentWorker, AgentWorkerResult
+
+
+def test_worker_executes_runner_and_persists_explicit_final_result(monkeypatch):
+    job = {
+        "id": "job-1",
+        "owner_id": "owner-1",
+        "task": "Faça uma tarefa",
+        "state": {"step_count": 1},
+    }
+    saved = []
+
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: job)
+    monkeypatch.setattr(worker_module, "heartbeat_job", lambda *_: True)
+    monkeypatch.setattr(worker_module, "is_job_cancellation_requested", lambda *_: False)
+    monkeypatch.setattr(
+        worker_module,
+        "save_worker_checkpoint",
+        lambda *args: saved.append(args) or True,
+    )
+
+    async def runner(claimed, checkpoint, cancellation_requested):
+        assert claimed["id"] == "job-1"
+        assert await cancellation_requested() is False
+        await checkpoint({"step_count": 2, "events": []})
+        return AgentWorkerResult("completed", {"step_count": 3})
+
+    worker = AgentWorker(runner, worker_id="worker-test", heartbeat_interval=3600)
+    assert asyncio.run(worker.run_once()) is True
+
+    assert len(saved) == 2
+    assert saved[0][4] == "running"
+    assert saved[0][5]["step_count"] == 2
+    assert saved[1][4] == "completed"
+    assert saved[1][5]["step_count"] == 3
+
+
+def test_worker_does_not_infer_completion_when_runner_returns_no_result(monkeypatch):
+    job = {
+        "id": "job-2",
+        "owner_id": "owner-2",
+        "task": "Tarefa sem resultado",
+        "state": {},
+    }
+    saved = []
+
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: job)
+    monkeypatch.setattr(worker_module, "heartbeat_job", lambda *_: True)
+    monkeypatch.setattr(
+        worker_module,
+        "save_worker_checkpoint",
+        lambda *args: saved.append(args) or True,
+    )
+
+    async def runner(*_args):
+        return None
+
+    worker = AgentWorker(runner, worker_id="worker-test", heartbeat_interval=3600)
+    assert asyncio.run(worker.run_once()) is True
+
+    assert len(saved) == 1
+    assert saved[0][4] == "failed"
+    assert saved[0][5]["worker_error"] == "TypeError"
+
+
+def test_worker_returns_false_when_queue_is_empty(monkeypatch):
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: None)
+    worker = AgentWorker(lambda *_: None, worker_id="worker-test")
+
+    assert asyncio.run(worker.run_once()) is False
