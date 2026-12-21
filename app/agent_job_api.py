@@ -68,6 +68,16 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
 
     from app import main
 
+    client_ip = request.client.host if request.client else "desconhecido"
+    if not main.check_rate_limit(client_ip):
+        raise HTTPException(status_code=429, detail="Muitas tarefas. Aguarde um minuto antes de enfileirar outra.")
+    owner_id = _owner_id(request)
+    if payload.dev_agent_project_id:
+        from app.dev_agent import _get_project, _project_path
+        project = _get_project(owner_id, payload.dev_agent_project_id)
+        if not project or project.get("workspace_path") != _project_path(owner_id, payload.dev_agent_project_id):
+            raise HTTPException(status_code=404, detail="Projeto do modo Desenvolvedor não encontrado nesta sessão.")
+
     history = [
         {"role": item.role, "content": item.content}
         for item in payload.messages
@@ -108,7 +118,7 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
         "dev_agent_project_id": payload.dev_agent_project_id,
     }
     job_id = await __import__("asyncio").to_thread(
-        enqueue_job, _owner_id(request), task, state
+        enqueue_job, owner_id, task, state
     )
     return {
         "id": job_id,
