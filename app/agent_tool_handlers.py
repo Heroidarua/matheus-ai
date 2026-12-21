@@ -17,7 +17,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             image_result = await ctx.generate_image_for_agent(
                 prompt, style, rate_limit_key=str(ctx.session_id)
             )
-            ctx.publish_generated_image(
+            ctx.emit_image(
                 image_result.image_data, image_result.mime_type,
                 prompt, image_result.model,
             )
@@ -32,12 +32,12 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "model": image_result.model, "mime_type": image_result.mime_type,
             })
             return result
-        except ctx.HTTPException as image_error:
+        except ctx.image_error_type as image_error:
             ctx.events.append({
                 "step": ctx.get_step_count(), "tool": "generate_image", "ok": False,
-                "error": str(image_error.status_code),
+                "error": str(getattr(image_error, "status_code", "image_error")),
             })
-            return {"ok": False, "error": str(image_error.detail)[:400]}
+            return {"ok": False, "error": str(getattr(image_error, "detail", image_error))[:400]}
 
     async def execute_web_search(query: str, limit: int, **_ignored: Any) -> dict[str, Any]:
         ctx.loop_status["status"] = "Pesquisando…"
@@ -90,6 +90,8 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             )
         if action_confirmed and action in ctx.required_browser_steps:
             ctx.completed_browser_steps.add(action)
+        if result.get("uncertain"):
+            return result
         if not result.get("ok") and action == "open" and browser_args.get("url"):
             browser_error = result.get("error", "Falha desconhecida no Chromium")
             fallback = await ctx.tool_web_fetch(browser_args["url"])
@@ -112,7 +114,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 ctx.create_generated_file, ctx.session_id, name, content
             )
             ctx.generated_files.append(file_metadata)
-            ctx.publish_generated_file(file_metadata)
+            ctx.emit_file(file_metadata)
             ctx.events.append({
                 "step": ctx.get_step_count(), "tool": "create_file", "ok": True,
                 "file_name": file_metadata["file_name"], "file_id": file_metadata["id"],
@@ -123,7 +125,11 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "step": ctx.get_step_count(), "tool": "create_file", "ok": False,
                 "file_name": name, "error": type(file_error).__name__,
             })
-            return {"ok": False, "error": str(file_error)[:400]}
+            return {
+                "ok": False,
+                "uncertain": not isinstance(file_error, (ValueError, TypeError)),
+                "error": str(file_error)[:400],
+            }
 
     async def execute_terminal(command: str, **_ignored: Any) -> dict[str, Any]:
         if not ctx.is_terminal_tool_call_authorized(
@@ -133,9 +139,8 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "ok": False,
                 "error": "Terminal bloqueado: a tarefa original não autoriza este comando ou ele excede as permissões de auditoria somente leitura.",
             }
-        ctx.increment_terminal_calls()
-        ctx.loop_status["status"] = f"Executando comando de terminal {ctx.terminal_calls_this_run}…"
-        ctx.publish_terminal_preview({
+        ctx.loop_status["status"] = f"Executando comando de terminal {ctx.get_terminal_calls_this_run()}…"
+        ctx.emit_event({
             "phase": "start", "step": ctx.get_step_count(),
             "command": ctx.redact_terminal_preview(command),
             "status": "Comando enviado ao executor real. Aguardando a saída.",
@@ -143,7 +148,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
         result = await ctx.run_terminal_command(
             ctx.terminal_session, command, on_event=ctx.forward_terminal_event
         )
-        ctx.publish_terminal_preview({
+        ctx.emit_event({
             "phase": "result", "step": ctx.get_step_count(),
             "stdout": ctx.redact_terminal_preview(result.get("stdout")),
             "stderr": ctx.redact_terminal_preview(result.get("stderr")),
@@ -151,7 +156,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             "error": ctx.redact_terminal_preview(result.get("error")),
             "status": result.get("message") or result.get("error") or "",
         })
-        print(f"[webloop] terminal step={ctx.terminal_calls_total} total -> {str(result)[:300]}")
+        print(f"[webloop] terminal step={ctx.get_terminal_calls_total()} total -> {str(result)[:300]}")
         return result
 
     async def execute_web_fetch(url: str, **_ignored: Any) -> dict[str, Any]:

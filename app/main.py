@@ -48,11 +48,26 @@ from app.companion import (
     get_companion_state,
     update_companion_state,
 )
+from app.agent_model_client import AgentModelClient
+from app.agent_runner import request_agent_turn
+from app.agent_runtime_loop import AgentRuntimeLoopContext, run_agent_runtime_loop
+from app.agent_finalization import AgentFinalizationContext, finalize_agent_runtime_turn
+from app.agent_no_tool_call import AgentNoToolCallContext, resolve_agent_no_tool_call
+from app.agent_browser_runtime import (
+    AgentBrowserRuntimeContext,
+    prepare_required_browser_execution,
+)
 from app.agent_tool_executor import AgentToolExecutor
+from app.agent_tool_loop import AgentToolCallContext, execute_agent_tool_call
 from app.agent_tool_handlers import build_agent_tool_handlers
-from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
+from app.agent_tool_context import AgentToolContext
+from app.agent_job_controller import AgentJobController
+from app.agent_event_sink import AgentEventSink
+from app.agent_runtime_helpers import build_tool_execution_event, FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
+from app.agent_runtime import AGENT_TOOLS_SPEC, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, validate_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
+from app.agent_job_api import router as agent_job_router
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request, is_job_cancellation_requested as is_agent_job_cancellation_requested, finalize_job_cancellation as finalize_agent_job_cancellation
 from app.response_artifacts import get_response_artifact, save_response_artifact
 from app.generated_files import create_generated_file, get_generated_file
@@ -237,6 +252,7 @@ app.include_router(google_workspace_router)
 app.include_router(file_library_router)
 app.include_router(image_generation_router)
 app.include_router(dev_agent_router)
+app.include_router(agent_job_router)
 
 
 class ChatMessage(BaseModel):
@@ -2044,10 +2060,11 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
                 "error": f"Serviço Chromium HTTP {response.status_code}: {str(detail)[:220]}",
                 "status_code": response.status_code,
                 "retryable": response.status_code in {502, 503, 504},
+                "uncertain": response.status_code in {502, 503, 504},
             }
         result = response.json()
         if not isinstance(result, dict):
-            return {"ok": False, "error": "O serviço Chromium retornou um formato JSON inesperado."}
+            return {"ok": False, "uncertain": True, "error": "O serviço Chromium retornou um formato JSON inesperado."}
         if action == "network_stop" and result.get("ok") and isinstance(result.get("har"), dict):
             analysis = analyze_har(result["har"])
             result["api_analysis"] = analysis
@@ -2067,99 +2084,28 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
         return result
     except httpx.TimeoutException as exc:
         print(f"[browser] service_timeout type={type(exc).__name__} url={BROWSER_SERVICE_URL}/v1/action")
-        return {"ok": False, "error": "Tempo esgotado aguardando o serviço Chromium.", "retryable": True}
+        return {
+            "ok": False, "error": "Tempo esgotado aguardando o serviço Chromium.",
+            "retryable": True, "uncertain": True,
+        }
     except httpx.HTTPError as exc:
         print(f"[browser] service_connection_error type={type(exc).__name__} detail={str(exc)[:220]} url={BROWSER_SERVICE_URL}/v1/action")
-        return {"ok": False, "error": f"Falha de conexão com serviço Chromium ({type(exc).__name__}).", "retryable": True}
+        return {
+            "ok": False,
+            "error": f"Falha de conexão com serviço Chromium ({type(exc).__name__}).",
+            "retryable": True,
+            "uncertain": True,
+        }
     except ValueError as exc:
         print(f"[browser] service_invalid_response type={type(exc).__name__} detail={str(exc)[:220]}")
-        return {"ok": False, "error": "O serviço Chromium retornou uma resposta inválida."}
+        return {"ok": False, "uncertain": True, "error": "O serviço Chromium retornou uma resposta inválida; o resultado da ação não foi confirmado."}
 
 
 def parse_tool_call(reply: str):
-    """Extrai e valida uma chamada JSON de ferramenta permitida."""
-    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file", "spiderfoot_scan", "generate_image"})
-    if call is None:
-        return None
-    args = call.arguments
-    if call.name == "web_search" and args.get("query"):
-        try:
-            limit = max(1, min(int(args.get("limit", 10)), 20))
-        except (ValueError, TypeError):
-            limit = 10
-        return "web_search", {"query": str(args["query"])[:400], "limit": limit}
-    if call.name == "web_fetch" and args.get("url"):
-        return "web_fetch", {"url": normalize_tool_url(args["url"])[:2000]}
-    if call.name == "spiderfoot_scan" and args.get("target"):
-        try:
-            target = normalize_spiderfoot_target(args["target"])
-        except ValueError:
-            return None
-        return "spiderfoot_scan", {"target": target}
-    if call.name == "calculate" and args.get("expression"):
-        return "calculate", {"expression": str(args["expression"])[:300]}
-    if call.name == "generate_image":
-        prompt = args.get("prompt")
-        style = str(args.get("style", "realista")).strip().lower()
-        if not isinstance(prompt, str) or len(prompt.strip()) < 3 or len(prompt) > 1800:
-            return None
-        if style not in {"realista", "anime", "3d", "ilustracao", "minimalista"}:
-            return None
-        return "generate_image", {"prompt": prompt.strip(), "style": style}
-    if call.name == "create_file":
-        name = args.get("name")
-        content = args.get("content")
-        if not isinstance(name, str) or not name.strip() or len(name) > 180:
-            return None
-        if not isinstance(content, str) or not content.strip() or len(content) > 200000:
-            return None
-        return "create_file", {"name": name.strip(), "content": content}
-    if call.name == "terminal" and args.get("command") is not None:
-        command = args.get("command")
-        if not isinstance(command, str) or not command.strip() or len(command) > 4000:
-            return None
-        return "terminal", {"command": command.strip()}
-    if call.name == "browser" and args.get("action"):
-        action = str(args["action"]).strip().lower()
-        permitted = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
-        if action not in permitted:
-            return None
-        clean: dict[str, Any] = {"action": action}
-        for key, limit in (("url", 2048), ("selector", 1000), ("text", 5000), ("value", 2000), ("key", 40)):
-            if args.get(key) is not None:
-                clean[key] = (normalize_tool_url(args[key]) if key == "url" else str(args[key]))[:limit]
-        if args.get("index") is not None:
-            try:
-                clean["index"] = max(0, min(int(args["index"]), 79))
-            except (ValueError, TypeError):
-                return None
-        if args.get("tab") is not None:
-            try:
-                clean["tab"] = max(0, min(int(args["tab"]), 7))
-            except (ValueError, TypeError):
-                return None
-        if args.get("full_page") is not None:
-            clean["full_page"] = bool(args["full_page"])
-        if action == "scroll":
-            try:
-                delta_y = int(args.get("delta_y", 700))
-            except (ValueError, TypeError):
-                return None
-            if delta_y < -3000 or delta_y > 3000:
-                return None
-            clean["delta_y"] = delta_y
-        if action == "open" and not clean.get("url"):
-            return None
-        if action in {"click", "fill", "hover"} and not clean.get("selector") and clean.get("index") is None:
-            return None
-        if action in {"select", "press"} and not clean.get("selector") and clean.get("index") is None:
-            return None
-        if action == "select" and "value" not in clean:
-            return None
-        if action == "press" and not clean.get("key"):
-            return None
-        return "browser", clean
-    return None
+    """HTTP adapter wrapper around transport-neutral tool validation."""
+    return validate_agent_tool_call(
+        reply, normalize_spiderfoot_target=normalize_spiderfoot_target
+    )
 
 def is_programming_request(mode: str, message: str) -> bool:
     """Detecta pedidos de desenvolvimento para roteá-los ao modelo coder."""
@@ -2781,23 +2727,18 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     loop_status: dict[str, str] = {"status": ""}
 
     terminal_preview_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    event_sink = AgentEventSink(terminal_preview_queue.put_nowait)
 
     def publish_terminal_preview(event: dict[str, Any]) -> None:
-        terminal_preview_queue.put_nowait(event)
+        event_sink.publish(event)
 
     def publish_generated_file(file_metadata: dict[str, Any]) -> None:
         # Envia o arquivo assim que ele é salvo; o botão não depende do retorno final do modelo.
-        terminal_preview_queue.put_nowait({"event": "files", "files": [file_metadata]})
+        event_sink.publish_file(file_metadata)
 
     def publish_generated_image(image_data: str, mime_type: str, prompt: str, model: str) -> None:
         # A imagem é enviada diretamente ao chat; o base64 não entra no contexto do LLM nem no checkpoint.
-        terminal_preview_queue.put_nowait({
-            "event": "image",
-            "image_data": image_data,
-            "mime_type": mime_type,
-            "prompt": prompt[:1800],
-            "model": model,
-        })
+        event_sink.publish_image(image_data, mime_type, prompt, model)
 
     def redact_terminal_preview(value: Any) -> str:
         text_value = str(value or "")
@@ -3060,30 +3001,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 
     started_at = time.perf_counter()
 
+    model_client = AgentModelClient(
+        base_payload=payload,
+        request_completion=_request_chat_completion,
+        headers=headers,
+        base_url=active_model_base_url,
+        inferx_selected=inferx_selected,
+        fallback_base_url=fallback_model_base_url,
+        fallback_model_name=fallback_model_name,
+        fallback_headers=fallback_headers,
+        tool_call_max_tokens=TOOL_CALL_MAX_TOKENS,
+    )
+
     async def _model_post(client, msgs: list[dict], use_tools: bool):
-        p = dict(payload)
-        p["messages"] = msgs
-        if use_tools:
-            p["max_tokens"] = TOOL_CALL_MAX_TOKENS
-        response = None
-        for attempt in range(3):
-            response = await _request_chat_completion(client, p, headers, active_model_base_url)
-            if response.status_code == 429 and inferx_selected:
-                print("InferX quota/rate limit reached; retrying with the primary model.")
-                fallback_payload = dict(p)
-                fallback_payload["model"] = fallback_model_name
-                fallback_response = await _request_chat_completion(client, fallback_payload, fallback_headers, fallback_model_base_url)
-                return fallback_response
-            if response.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
-                break
-            retry_after = response.headers.get("retry-after")
-            try:
-                delay = min(max(float(retry_after), 0.5), 4.0) if retry_after else (1.0 * (2 ** attempt))
-            except ValueError:
-                delay = 1.0 * (2 ** attempt)
-            print(f"Model provider HTTP {response.status_code}; retry {attempt + 1}/2 in {delay:.1f}s")
-            await asyncio.sleep(delay)
-        return response
+        return await model_client.complete(client, msgs, use_tools)
 
     async def _run_web_loop() -> tuple[str, dict]:
         """Loop de ferramentas com checkpoints, orçamento por etapa e retomada segura."""
@@ -3139,64 +3070,58 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 create_agent_job, session_id, job_task, initial_state
             )
 
-        async def persist_job(status: str) -> None:
-            if not job_id:
-                return
+        def build_job_checkpoint(status: str) -> dict[str, Any]:
+            nonlocal pause_reason
             execution_state.terminal_calls_total = terminal_calls_total
             execution_state.step_count = step_count
             execution_state.pending_tool = pending_tool
             execution_state.pause_reason = pause_reason
-            state = execution_state.checkpoint(
+            if status == "cancelled":
+                pause_reason = "Cancelamento solicitado pelo usuário."
+                execution_state.pause_reason = pause_reason
+            return execution_state.checkpoint(
                 messages=loop_messages,
                 sources=sources,
                 fetched_urls=fetched_urls,
                 cancel_requested=status == "cancelled",
             )
+
+        async def persist_job_status(status: str, state: dict[str, Any]) -> None:
             await asyncio.to_thread(
                 save_agent_job, session_id, job_id, job_task, status, state
             )
 
-        async def stop_if_cancelled() -> bool:
-            nonlocal pause_reason
-            if not job_id:
-                return False
-            requested = await asyncio.to_thread(
+        async def cancellation_requested() -> bool:
+            return await asyncio.to_thread(
                 is_agent_job_cancellation_requested, session_id, job_id
             )
-            if not requested:
-                return False
-            pause_reason = "Cancelamento solicitado pelo usuário."
-            execution_state.terminal_calls_total = terminal_calls_total
-            execution_state.step_count = step_count
-            execution_state.pending_tool = pending_tool
-            execution_state.pause_reason = pause_reason
-            state = execution_state.checkpoint(
-                messages=loop_messages,
-                sources=sources,
-                fetched_urls=fetched_urls,
-                pause_reason=pause_reason,
-                cancel_requested=True,
-            )
+
+        async def finalize_cancellation(state: dict[str, Any]) -> None:
             await asyncio.to_thread(
                 finalize_agent_job_cancellation, session_id, job_id, job_task, state
             )
+
+        async def notify_cancelled() -> None:
             publish_terminal_preview({
                 "event": "progress", "phase": "agent_cancelled",
                 "status": "Tarefa cancelada com segurança entre etapas.",
             })
-            return True
 
-        file_tool_instruction = (
-            "FERRAMENTA DE ARQUIVOS create_file: quando o usuário pedir um arquivo para baixar, "
-            "crie o arquivo de verdade usando uma chamada JSON EXCLUSIVA no formato "
-            '{"tool":"create_file","args":{"name":"relatorio.pdf","content":"conteúdo"}}. '
-            "Não diga que criou antes de receber ok=true. Formatos: TXT, MD, CSV, JSON, HTML, XML, PY, JS, CSS, YAML, SQL, LOG, PDF, DOCX, XLSX e PPTX. "
-            "Para PDF e DOCX, envie texto com títulos Markdown (#, ##, ###). "
-            "Para XLSX, content deve ser JSON no formato {\"sheets\":[{\"name\":\"Dados\",\"rows\":[[\"Coluna\"],[\"Valor\"]]}]}. "
-            "Para PPTX, content deve ser JSON no formato {\"slides\":[{\"title\":\"Título\",\"bullets\":[\"Ponto 1\"]}]}. "
-            "Crie somente os arquivos distintos que o usuário pediu explicitamente. Se pediu um único arquivo, faça uma única chamada create_file e encerre a tarefa imediatamente após receber ok=true. Não crie arquivos de exemplo ou arquivos extras. "
-            "A resposta final deve informar que os links de download aparecerão no chat."
+        job_controller = AgentJobController(
+            job_id=job_id,
+            checkpoint=build_job_checkpoint,
+            persist=persist_job_status,
+            cancellation_requested=cancellation_requested,
+            finalize_cancellation=finalize_cancellation,
+            on_cancelled=notify_cancelled,
         )
+
+        async def persist_job(status: str) -> None:
+            await job_controller.persist_status(status)
+
+        async def stop_if_cancelled() -> bool:
+            return await job_controller.stop_if_cancelled()
+
         if is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)) or file_download_followup_requested:
             if loop_messages and loop_messages[0].get("role") == "system":
                 if "FERRAMENTA DE ARQUIVOS create_file" not in str(loop_messages[0].get("content", "")):
@@ -3260,40 +3185,11 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 )
 
         async def forward_terminal_event(event: dict[str, Any]) -> None:
-            if event.get("event") == "output":
-                publish_terminal_preview({
-                    "phase": "output",
-                    "stream": event.get("stream", "stdout"),
-                    "text": redact_terminal_preview(event.get("text", "")),
-                })
+            normalized_event = build_terminal_output_event(event, redact_terminal_preview)
+            if normalized_event is not None:
+                publish_terminal_preview(normalized_event)
 
-        def terminal_reply(result: dict[str, Any]) -> str:
-            if result.get("status") == "started" and result.get("completion_confirmed") is False:
-                return (
-                    "🟡 **Instalação administrativa iniciada na VPS.**\n\n"
-                    + str(result.get("message") or "A solicitação foi aceita.")
-                    + "\n\nA tarefa está rodando em segundo plano. O início foi confirmado, mas a conclusão ainda NÃO foi verificada."
-                )
-            if result.get("error"):
-                return "❌ **O terminal não conseguiu executar o comando.**\n\n" + str(result["error"])
-            stdout = str(result.get("stdout") or "")
-            stderr = str(result.get("stderr") or "")
-            output = stdout
-            if stderr:
-                output += ("\n" if output else "") + "[stderr]\n" + stderr
-            if not output:
-                output = "(comando executado sem saída)"
-            exit_code = result.get("exit_code", 0)
-            heading = (
-                "✅ **Comando executado no terminal Linux isolado.**"
-                if exit_code == 0
-                else "⚠️ **Comando executado, mas terminou com erro.**"
-            )
-            return (
-                heading + "\n\n"
-                + output[:10000]
-                + f"\n\nCódigo de saída: {exit_code}\nWorkspace: {result.get('workspace', '/home/ada-runner/workspace')}"
-            )
+        terminal_reply = format_terminal_reply
 
         if terminal_required:
             if await stop_if_cancelled():
@@ -3329,159 +3225,32 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 print(f"[webloop] forced terminal execution -> {str(result)[:300]}")
                 return terminal_reply(result), {"model": active_model_name}
 
-        # Opening the browser alone is not permission to navigate. Create a blank
-        # tab deterministically and return immediately so the model cannot choose a site.
-        if required_browser_steps == ("new_tab",) and not resume_agent_job:
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            loop_status["status"] = "Abrindo uma nova aba em branco…"
-            blank_tab_result = await tool_browser_action(browser_session_id, action="new_tab")
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A abertura da aba já havia sido iniciada; nenhuma nova etapa será executada.", {"model": active_model_name, "cancelled": True})
-            blank_tab_ok = bool(
-                blank_tab_result.get("ok")
-                and not blank_tab_result.get("fallback_used")
-            )
-            if not blank_tab_ok:
-                error_text = blank_tab_result.get("error") or "O serviço não confirmou a abertura da aba em branco."
-                return (
-                    "❌ **Não consegui abrir uma nova aba em branco no navegador.** "
-                    f"Erro: {error_text}",
-                    {"model": active_model_name, "browser_error": error_text},
-                )
-            return (
-                "Navegador aberto em uma nova aba em branco. Estou aguardando sua próxima instrução; "
-                "não acessei nenhum site nem fiz pesquisas.",
-                {"model": active_model_name, "browser": "blank_tab_opened"},
-            )
+        def increment_browser_step_count() -> None:
+            nonlocal step_count
+            step_count += 1
 
-        # Execute mandatory navigation in the backend, not through model-generated JSON.
-        # This guarantees Chromium opens, inspects, scrolls (when requested), and reinspects.
-        browser_url, browser_scroll_delta = browser_task_plan(job_task)
-        if required_browser_steps and browser_url and not resume_agent_job:
-            browser_sequence: list[tuple[str, dict[str, Any]]] = [
-                ("open", {"url": browser_url}),
-                ("inspect", {}),
-            ]
-            if browser_scroll_delta is not None:
-                browser_sequence.extend([
-                    ("scroll", {"delta_y": browser_scroll_delta}),
-                    ("inspect", {}),
-                ])
-            browser_evidence: list[dict[str, Any]] = []
-            for browser_action, browser_args in browser_sequence:
-                if await stop_if_cancelled():
-                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-                loop_status["status"] = {
-                    "open": "Abrindo no Chromium…",
-                    "inspect": "Inspecionando elementos visíveis…",
-                    "scroll": "Rolando a página no Chromium…",
-                }[browser_action]
-                browser_result = await tool_browser_action(
-                    session_id, action=browser_action, **browser_args
-                )
-                confirmed = bool(browser_result.get("ok") and not browser_result.get("fallback_used"))
-                if browser_action == "open":
-                    confirmed = confirmed and bool(browser_result.get("url"))
-                elif browser_action == "inspect":
-                    confirmed = confirmed and isinstance(browser_result.get("elements"), list)
-                elif browser_action == "scroll":
-                    confirmed = confirmed and all(
-                        isinstance(browser_result.get(key), (int, float))
-                        and not isinstance(browser_result.get(key), bool)
-                        for key in ("requested_delta_y", "scroll_y_before", "scroll_y_after", "actual_delta_y")
-                    )
-                event = {
-                    "step": step_count + 1,
-                    "tool": "browser",
-                    "action": browser_action,
-                    "ok": confirmed,
-                    "url": browser_result.get("url"),
-                    "title": browser_result.get("title"),
-                    "error": browser_result.get("error"),
-                }
-                if browser_action == "inspect" and confirmed:
-                    event["elements"] = browser_result.get("elements", [])[:80]
-                if browser_action == "scroll" and confirmed:
-                    event["scroll"] = {
-                        key: browser_result.get(key)
-                        for key in (
-                            "requested_delta_y", "scroll_y_before", "scroll_y_after",
-                            "actual_delta_y", "scrolled", "visible_text",
-                        )
-                    }
-                event["browser_evidence"] = {
-                    "url": browser_result.get("url"),
-                    "title": browser_result.get("title"),
-                    "requested_delta_y": browser_result.get("requested_delta_y"),
-                    "scroll_y_before": browser_result.get("scroll_y_before"),
-                    "scroll_y_after": browser_result.get("scroll_y_after"),
-                    "actual_delta_y": browser_result.get("actual_delta_y"),
-                    "scrolled": browser_result.get("scrolled"),
-                    "visible_text": str(browser_result.get("visible_text") or "")[:1200],
-                    "elements": browser_result.get("elements", [])[:12]
-                    if isinstance(browser_result.get("elements"), list) else [],
-                }
-                events.append(event)
-                step_count += 1
-                if not confirmed:
-                    error_text = browser_result.get("error") or (
-                        "O serviço não retornou as evidências obrigatórias para esta ação."
-                    )
-                    return (
-                        "❌ **A navegação real no Chromium foi interrompida.** "
-                        f"Ação: '{browser_action}'. Erro: {error_text} "
-                        "Nenhuma extração HTTP foi usada como substituta."
-                    ), {"model": active_model_name, "browser_error": error_text}
-                if browser_action in required_browser_steps:
-                    completed_browser_steps.add(browser_action)
-                if browser_action == "open":
-                    browser_evidence.append({
-                        "action": "open",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "http_status": browser_result.get("status"),
-                    })
-                elif browser_action == "inspect":
-                    browser_evidence.append({
-                        "action": "inspect",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "visible_elements_count": len(browser_result.get("elements", [])),
-                        "elements": browser_result.get("elements", [])[:80],
-                    })
-                elif browser_action == "scroll":
-                    browser_evidence.append({
-                        "action": "scroll",
-                        "url": browser_result.get("url"),
-                        "title": browser_result.get("title"),
-                        "requested_delta_y": browser_result.get("requested_delta_y"),
-                        "scroll_y_before": browser_result.get("scroll_y_before"),
-                        "scroll_y_after": browser_result.get("scroll_y_after"),
-                        "actual_delta_y": browser_result.get("actual_delta_y"),
-                        "scrolled": browser_result.get("scrolled"),
-                        "visible_text": browser_result.get("visible_text", ""),
-                    })
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "A sequência obrigatória do Chromium já foi executada pelo backend. "
-                    "Não repita open, inspect ou scroll. Interprete exclusivamente as evidências "
-                    "registradas na próxima mensagem; não substitua navegação por web_fetch nem "
-                    "afirme ações que não constem nas evidências."
-                ),
-            })
-            loop_messages.append({
-                "role": "user",
-                "content": (
-                    "Evidências verificadas da execução real no Chromium:\n"
-                    + json.dumps(browser_evidence, ensure_ascii=False)
-                    + "\nProduza uma análise objetiva baseada nessas evidências. "
-                    "Informe explicitamente o scrollY inicial/final e o deslocamento real quando houver rolagem."
-                ),
-            })
+        browser_preparation = await prepare_required_browser_execution(
+            AgentBrowserRuntimeContext(
+                task=job_task,
+                session_id=session_id,
+                active_model_name=active_model_name,
+                required_steps=required_browser_steps,
+                resume=resume_agent_job,
+                get_step_count=lambda: step_count,
+                increment_step_count=increment_browser_step_count,
+                completed_steps=completed_browser_steps,
+                events=events,
+                messages=loop_messages,
+                loop_status=loop_status,
+                browser_session_id=browser_session_id,
+                browser_task_plan=browser_task_plan,
+                browser_action=tool_browser_action,
+                stop_if_cancelled=stop_if_cancelled,
+            )
+        )
+        if browser_preparation is not None:
+            return browser_preparation.reply, browser_preparation.data
 
-        terminal_calls = 0
         malformed_tool_retries = 0
         document_content_attempts = 0
         file_content_fallback_attempts = 0
@@ -3489,18 +3258,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
-        def increment_terminal_calls() -> None:
-            nonlocal terminal_calls
-            terminal_calls += 1
-
-        tool_context = SimpleNamespace(
+        tool_context = AgentToolContext(
             asyncio=asyncio,
-            HTTPException=HTTPException,
+            image_error_type=HTTPException,
             session_id=session_id,
             job_task=job_task,
             loop_status=loop_status,
             generate_image_for_agent=generate_image_for_agent,
-            publish_generated_image=publish_generated_image,
+            emit_image=publish_generated_image,
             events=events,
             get_step_count=lambda: step_count,
             tool_web_search=tool_web_search,
@@ -3516,431 +3281,188 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             tool_web_fetch=tool_web_fetch,
             create_generated_file=create_generated_file,
             generated_files=generated_files,
-            publish_generated_file=publish_generated_file,
+            emit_file=publish_generated_file,
             is_terminal_tool_call_authorized=is_terminal_tool_call_authorized,
             terminal_required=terminal_required,
-            increment_terminal_calls=increment_terminal_calls,
-            terminal_calls_this_run=terminal_calls_this_run,
-            publish_terminal_preview=publish_terminal_preview,
+            get_terminal_calls_this_run=lambda: terminal_calls_this_run,
+            get_terminal_calls_total=lambda: terminal_calls_total,
+            emit_event=publish_terminal_preview,
             redact_terminal_preview=redact_terminal_preview,
             run_terminal_command=run_terminal_command,
             terminal_session=terminal_session,
             forward_terminal_event=forward_terminal_event,
-            terminal_calls_total=terminal_calls_total,
             fetched_urls=fetched_urls,
             web_max_fetches=WEB_MAX_FETCHES,
         )
         tool_executor = AgentToolExecutor(build_agent_tool_handlers(tool_context))
 
-        while True:
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            turn += 1
-            # Se ainda há ações de navegador exigidas pelo pedido, não reserve
-            # a última rodada para texto: ela também precisa poder executar a ferramenta.
-            browser_steps_pending = set(required_browser_steps) - completed_browser_steps
-            file_content_only_mode = (
-                file_content_fallback_attempts > 0
-                and not document_download_requested
-                and not generated_files
-                and (
-                    is_file_creation_request(str(job_task))
-                    or is_document_download_request(str(job_task))
-                )
-            )
-            # Depois de uma chamada create_file inválida, desative as ferramentas
-            # na rodada de recuperação para obrigar o modelo a entregar texto puro.
-            use_tools = not file_content_only_mode
-            loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
+        async def request_web_turn(messages, use_tools):
             async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
-                resp = await _model_post(client, loop_messages, use_tools)
-            resp.raise_for_status()
-            data = resp.json()
-            choices = data.get("choices") or []
-            if not choices:
-                raise ValueError("O modelo não retornou escolhas")
-            msg = choices[0].get("message") or {}
-            # Preserva chamadas nativas mesmo quando o provedor também envia texto.
-            content_out = normalize_model_message_for_tools(msg)
-            call = parse_tool_call(content_out) if use_tools else None
-            # File creation is a side effect: accept it only when the original task explicitly requests a file.
-            if call and call[0] == "create_file" and not (
-                is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task))
-            ):
-                print("[webloop] rejected unsolicited create_file call for a non-file task")
-                call = None
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
-            if not call:
-                browser_steps_pending = [
-                    action for action in required_browser_steps
-                    if action not in completed_browser_steps
-                ]
-                if browser_steps_pending:
-                    next_action = browser_steps_pending[0]
-                    if browser_recovery_attempts < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
-                        browser_recovery_attempts += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "A tarefa solicitou uma ação real no navegador que ainda NÃO foi confirmada. "
-                                f"A próxima ação obrigatória é browser action={next_action!r}. "
-                                "Não responda com o texto extraído anteriormente e não declare a tarefa concluída. "
-                                "Emita APENAS uma chamada JSON válida para a ferramenta browser, execute essa ação "
-                                "e aguarde o resultado. Não invente resultados."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    return (
-                        "⚠️ **Não consegui concluir a navegação solicitada.** "
-                        f"Ação ainda não confirmada: '{next_action}'. "
-                        "A resposta textual do modelo não foi tratada como execução do navegador. "
-                        "Verifique a conexão do Chromium e tente novamente."
-                    ), data
-                if document_download_requested and not generated_files:
-                    extracted_document = extract_generated_document_content(str(content_out or ""))
-                    document_body = extracted_document or str(content_out or "")
-                    if is_substantive_document_content(document_body):
-                        document_name = "redacao-ada-m.pdf" if re.search(r"\b(reda[cç][aã]o|ensaio|disserta[cç][aã]o)\b", str(job_task), re.IGNORECASE) else "documento-ada-m.pdf"
-                        try:
-                            file_metadata = await asyncio.to_thread(
-                                create_generated_file, session_id, document_name, document_body.strip()
-                            )
-                            generated_files.append(file_metadata)
-                            publish_generated_file(file_metadata)
-                            events.append({
-                                "step": step_count + 1, "tool": "create_file", "ok": True,
-                                "file_name": file_metadata.get("file_name", document_name),
-                                "file_id": file_metadata.get("id"),
-                                "execution": "document_content_autosave",
-                            })
-                            step_count += 1
-                            data["generated_files"] = generated_files
-                            final_document_reply = (
-                                str(content_out).strip()
-                                + "\n\n---\n\n✅ **PDF criado com sucesso:** "
-                                + str(file_metadata.get("file_name", document_name))
-                                + ". O link para baixar está logo abaixo desta resposta."
-                            )
-                            if job_id:
-                                loop_messages.append({"role": "assistant", "content": final_document_reply})
-                                await persist_job("completed")
-                            return final_document_reply, data
-                        except Exception as file_error:
-                            print(f"[document_download] create failed ({type(file_error).__name__}): {str(file_error)[:240]}")
-                            return (
-                                "❌ Consegui produzir o conteúdo, mas não consegui salvar o PDF. "
-                                "Não vou afirmar que o arquivo foi criado. Verifique o armazenamento de arquivos e tente novamente.",
-                                data,
-                            )
-                    if document_content_attempts < 2:
-                        document_content_attempts += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": str(content_out)[:8000]})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "O usuário pediu um documento para download, mas você ainda NÃO forneceu o conteúdo do documento. "
-                                "Não diga que terminou, não afirme que criou PDF e não mencione link. "
-                                "Agora escreva o documento completo, com título e pelo menos quatro parágrafos substanciais "
-                                "(mínimo de 100 palavras e 500 caracteres), diretamente como conteúdo final em português. "
-                                "Não inclua introduções sobre o que você vai fazer nem confirmações de sucesso. "
-                                "O backend converterá esse conteúdo em PDF e anexará o link somente após salvar o arquivo."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    return (
-                        "❌ Não consegui produzir conteúdo suficiente para montar o documento. "
-                        "Nenhum PDF foi criado e nenhum link de download foi gerado.",
-                        data,
-                    )
+                return await _model_post(client, messages, use_tools)
 
-                attempted_tool_call = looks_like_tool_call(content_out)
-                file_task = (
-                    is_file_creation_request(str(job_task))
-                    or is_document_download_request(str(job_task))
+        async def resolve_runtime_no_tool(turn_result):
+            nonlocal browser_recovery_attempts, document_content_attempts
+            nonlocal file_content_fallback_attempts, malformed_tool_retries
+            nonlocal step_count, pause_reason
+            def set_pause_reason(value: str) -> None:
+                nonlocal pause_reason
+                pause_reason = value
+            def set_step_count(value: int) -> None:
+                nonlocal step_count
+                step_count = value
+            state = {
+                "browser_recovery_attempts": browser_recovery_attempts,
+                "document_content_attempts": document_content_attempts,
+                "file_content_fallback_attempts": file_content_fallback_attempts,
+                "malformed_tool_retries": malformed_tool_retries,
+                "step_count": step_count,
+                "pause_reason": pause_reason,
+                "pending_tool": pending_tool,
+            }
+
+            async def persist_runtime_no_tool(status: str) -> None:
+                nonlocal browser_recovery_attempts, document_content_attempts
+                nonlocal file_content_fallback_attempts, malformed_tool_retries
+                nonlocal step_count, pause_reason, pending_tool
+                browser_recovery_attempts = state["browser_recovery_attempts"]
+                document_content_attempts = state["document_content_attempts"]
+                file_content_fallback_attempts = state["file_content_fallback_attempts"]
+                malformed_tool_retries = state["malformed_tool_retries"]
+                step_count = state["step_count"]
+                pause_reason = state["pause_reason"]
+                pending_tool = state.get("pending_tool")
+                await persist_job(status)
+
+            resolved = await resolve_agent_no_tool_call(
+                AgentNoToolCallContext(
+                    task=str(job_task),
+                    content=str(turn_result.content or ""),
+                    data=turn_result.data,
+                    messages=loop_messages,
+                    state=state,
+                    required_browser_steps=list(required_browser_steps),
+                    completed_browser_steps=completed_browser_steps,
+                    generated_files=generated_files,
+                    events=events,
+                    session_id=session_id,
+                    job_id=job_id,
+                    document_download_requested=document_download_requested,
+                    terminal_required=terminal_required,
+                    terminal_calls_this_run=terminal_calls_this_run,
+                    recovery_max_attempts=TOOL_CALL_RECOVERY_MAX_ATTEMPTS,
+                    persist_job=persist_runtime_no_tool,
+                    create_generated_file=create_generated_file,
+                    publish_generated_file=publish_generated_file,
+                    publish_progress=publish_terminal_preview,
+                    extract_document_content=extract_generated_document_content,
+                    is_substantive_document_content=is_substantive_document_content,
+                    is_file_creation_request=is_file_creation_request,
+                    is_document_download_request=is_document_download_request,
+                    looks_like_tool_call=looks_like_tool_call,
+                    set_pause_reason=set_pause_reason,
+                    set_step_count=set_step_count,
                 )
-                # Se o modelo insistir em devolver uma chamada create_file malformada,
-                # peça o conteúdo em texto puro e deixe o backend salvar o arquivo.
-                if file_task and not document_download_requested and not generated_files:
-                    plain_content = str(content_out or "").strip()
-                    if attempted_tool_call and file_content_fallback_attempts < 1:
-                        file_content_fallback_attempts += 1
-                        if plain_content:
-                            loop_messages.append({"role": "assistant", "content": plain_content[:8000]})
-                        loop_messages.append({
-                            "role": "system",
-                            "content": (
-                                "A chamada create_file anterior veio inválida e não foi executada. "
-                                "Agora NÃO emita JSON nem chamada de ferramenta. Escreva somente o conteúdo "
-                                "completo que deve entrar no arquivo, em português, com título e conteúdo útil. "
-                                "Não inclua cercas Markdown, comentários sobre ferramentas, nem diga que salvou. "
-                                "O backend criará o arquivo depois de receber este texto."
-                            ),
-                        })
-                        await persist_job("running")
-                        continue
-                    if plain_content and not attempted_tool_call and len(plain_content) >= 160:
-                        plain_content = re.sub(r"^\s*```[a-zA-Z0-9_-]*\s*|\s*```\s*$", "", plain_content).strip()
-                        requested_name = re.search(
-                            r"([A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(?:txt|md|csv|json|html|xml|py|js|css|ya?ml|sql|log|pdf|docx|xlsx|pptx))",
-                            str(job_task), re.IGNORECASE
-                        )
-                        extension = re.search(
-                            r"\b(txt|md|csv|json|html|xml|py|js|css|yaml|yml|sql|log|pdf|docx|xlsx|pptx)\b",
-                            str(job_task), re.IGNORECASE
-                        )
-                        file_name = (
-                            requested_name.group(1) if requested_name
-                            else "resumo-ada-m." + (extension.group(1).lower() if extension else "txt")
-                        )
-                        publish_terminal_preview({
-                            "event": "progress", "phase": "agent_step_start",
-                            "tool": "create_file", "label": "Criar arquivo: " + file_name,
-                            "status": "Salvando o conteúdo produzido…",
-                        })
-                        try:
-                            file_metadata = await asyncio.to_thread(
-                                create_generated_file, session_id, file_name, plain_content
-                            )
-                            generated_files.append(file_metadata)
-                            publish_generated_file(file_metadata)
-                            publish_terminal_preview({
-                                "event": "progress", "phase": "agent_step_result",
-                                "tool": "create_file", "ok": True,
-                                "status": "Arquivo criado e confirmado pelo armazenamento.",
-                            })
-                            events.append({
-                                "step": step_count + 1, "tool": "create_file", "ok": True,
-                                "file_name": file_metadata.get("file_name", file_name),
-                                "file_id": file_metadata.get("id"),
-                                "execution": "plain_text_fallback",
-                            })
-                            step_count += 1
-                            data["generated_files"] = generated_files
-                            loop_messages.append({
-                                "role": "assistant",
-                                "content": f"Arquivo {file_metadata.get('file_name', file_name)} criado e salvo."
-                            })
-                            await persist_job("completed")
-                            return (
-                                f"✅ Arquivo **{file_metadata.get('file_name', file_name)}** criado com sucesso. "
-                                "O link de download está logo abaixo desta resposta.",
-                                data,
-                            )
-                        except Exception as file_error:
-                            publish_terminal_preview({
-                                "event": "progress", "phase": "agent_step_result",
-                                "tool": "create_file", "ok": False,
-                                "status": "Falhou — o armazenamento não confirmou a criação.",
-                            })
-                            print(f"[create_file] text fallback failed ({type(file_error).__name__}): {str(file_error)[:240]}")
-                            return (
-                                "❌ Consegui produzir o conteúdo, mas o armazenamento não confirmou a criação do arquivo. "
-                                "Nenhum link será apresentado como sucesso.",
-                                data,
-                            )
-                must_recover_tool_call = attempted_tool_call or (terminal_required and terminal_calls_this_run == 0)
-                if must_recover_tool_call:
-                    if malformed_tool_retries < TOOL_CALL_RECOVERY_MAX_ATTEMPTS:
-                        malformed_tool_retries += 1
-                        if content_out:
-                            loop_messages.append({"role": "assistant", "content": "A resposta anterior foi rejeitada pelo validador de chamadas; nenhuma ferramenta foi executada."})
-                        file_task = (
-                            is_file_creation_request(str(job_task))
-                            or is_document_download_request(str(job_task))
-                        )
-                        if file_task and not attempted_tool_call:
-                            recovery_instruction = (
-                                "A tentativa anterior de criação de arquivo veio incompleta ou inválida. "
-                                "NENHUMA ferramenta foi executada. Gere uma chamada NOVA e completa, "
-                                "respondendo APENAS com JSON válido em uma linha, exatamente neste formato: "
-                                '{"tool":"create_file","args":{"name":"nome_solicitado.ext","content":"conteúdo completo do arquivo"}}. '
-                                "O objeto args deve conter obrigatoriamente name (nome com extensão) e content "
-                                "(todo o conteúdo textual). Não use filename, text, markdown ao redor, comentários "
-                                "ou texto antes/depois do JSON. Para PDF, use texto simples com títulos Markdown. "
-                                "Não tente usar terminal para criar esse arquivo."
-                            )
-                        else:
-                            recovery_instruction = (
-                                "A chamada anterior estava incompleta ou inválida; nenhuma ferramenta foi executada. "
-                                "Corrija somente a chamada que você tentou fazer, mantendo a mesma ferramenta e a intenção "
-                                "do pedido original. Não troque para terminal, não crie arquivos e não inicie outra ação. "
-                                "Responda apenas com uma chamada JSON válida."
-                            )
-                        loop_messages.append({"role": "system", "content": recovery_instruction})
-                        await persist_job("running")
-                        continue
-                    if job_id:
-                        loop_messages.append({"role": "assistant", "content": (
-                            "Não consegui obter uma chamada de ferramenta completa e válida. Nenhuma chamada incompleta foi executada."
-                        )})
-                        pause_reason = "Chamada de ferramenta inválida; checkpoint preservado."
-                        await persist_job("paused")
-                    return (
-                        f"❌ Não consegui obter uma chamada de ferramenta completa e válida após {TOOL_CALL_RECOVERY_MAX_ATTEMPTS} tentativas de recuperação. "
-                        "Nenhuma chamada incompleta foi executada. O checkpoint foi preservado quando disponível; "
-                        "envie 'continuar' para tentar retomar."
-                    ), data
-                loop_messages.append({"role": "assistant", "content": (content_out or "").strip()})
-                if job_id:
-                    await persist_job("completed")
-                return (content_out or "").strip(), data
-
-            name, args = call
-            loop_messages.append({"role": "assistant", "content": content_out})
-            pending_tool = {"name": name, "args": args}
-            step_count += 1
-            if name == "terminal":
-                terminal_calls_total += 1
-                terminal_calls_this_run += 1
-            await persist_job("running")
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.", {"model": active_model_name, "cancelled": True})
-            result = await tool_executor.execute(name, args)
-            if name != "terminal":
-                publish_terminal_preview({
-                    "event": "progress", "phase": "agent_step_result",
-                    "tool": name,
-                    "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
-                    "status": (
-                        "Concluído — resultado confirmado"
-                        if not isinstance(result, dict) or result.get("ok", True)
-                        else "Falhou — ferramenta retornou erro"
-                    ),
-                })
-            print(f"[webloop] turn={turn} tool={name} -> {str(result)[:160]}")
-            loop_messages.append({
-                "role": "user",
-                "content": "Resultado da ferramenta:\n" + json.dumps(result, ensure_ascii=False),
-            })
-            events.append({
-                "step": step_count,
-                "tool": name,
-                "action": args.get("action") if name == "browser" else None,
-                "command": args.get("command") if name == "terminal" else None,
-                "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
-                "exit_code": result.get("exit_code") if isinstance(result, dict) else None,
-                "error": result.get("error") if isinstance(result, dict) else None,
-                "browser_evidence": ({
-                    "url": result.get("url"),
-                    "title": result.get("title"),
-                    "requested_delta_y": result.get("requested_delta_y"),
-                    "scroll_y_before": result.get("scroll_y_before"),
-                    "scroll_y_after": result.get("scroll_y_after"),
-                    "actual_delta_y": result.get("actual_delta_y"),
-                    "scrolled": result.get("scrolled"),
-                    "visible_text": str(result.get("visible_text") or "")[:1200],
-                    "elements": (result.get("elements") or [])[:12] if isinstance(result.get("elements"), list) else [],
-                } if name == "browser" and isinstance(result, dict) else None),
-            })
-            # Um arquivo solicitado foi salvo e confirmado: não deixe o modelo
-            # continuar chamando create_file nem gerar anexos de exemplo.
-            if (
-                name == "create_file"
-                and isinstance(result, dict)
-                and result.get("ok")
-                and (is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)))
-            ):
-                file_info = result.get("file") or {}
-                confirmed_name = str(file_info.get("file_name") or args.get("name") or "arquivo")
-                final_text = (
-                    f"✅ Arquivo **{confirmed_name}** criado e salvo com sucesso. "
-                    "O link para baixar está disponível logo abaixo desta resposta."
-                )
-                loop_messages.append({"role": "assistant", "content": final_text})
-                pending_tool = None
-                data["generated_files"] = generated_files
-                if await stop_if_cancelled():
-                    return ("🛑 **Tarefa cancelada.** A ferramenta terminou e o arquivo foi salvo; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
-                publish_terminal_preview({
-                    "event": "progress",
-                    "phase": "agent_step_result",
-                    "tool": "create_file",
-                    "ok": True,
-                    "status": "Arquivo salvo; tarefa concluída.",
-                })
-                await persist_job("completed")
-                return final_text, data
-            pending_tool = None
-            await persist_job("running")
-
-        if pause_reason:
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "A tarefa foi pausada por limite de execução. Não faça novas chamadas de ferramenta agora. "
-                    "Resuma apenas o que foi confirmado, informe a próxima etapa pendente e diga ao usuário que pode enviar 'continuar'. "
-                    "Não declare conclusão."
-                ),
-            })
-            await persist_job("budget_exhausted" if budget_exhausted else "paused")
-        else:
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "Limite de rodadas/ferramentas atingido. Pare de executar ações e responda agora. "
-                    "Resuma somente o que foi confirmado pelos resultados das ferramentas, informe testes e erros reais "
-                    "e liste claramente qualquer etapa que ficou pendente. Nunca declare sucesso sem evidência."
-                ),
-            })
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
-            resp = await _model_post(client, loop_messages, use_tools=False)
-        resp.raise_for_status()
-        data = resp.json()
-        choices = data.get("choices") or []
-        content_out = (choices[0].get("message") or {}).get("content", "") if choices else ""
-        if isinstance(content_out, list):
-            content_out = "".join(str(x.get("text", "")) for x in content_out if isinstance(x, dict))
-        final_text = (content_out or "").strip()
-        if required_browser_steps:
-            evidence_lines = ["**Comprovação técnica do Chromium**"]
-            for action in required_browser_steps:
-                event = next((
-                    item for item in reversed(events)
-                    if item.get("tool") == "browser" and item.get("action") == action and item.get("ok")
-                ), None)
-                evidence = (event or {}).get("browser_evidence") or {}
-                if not event:
-                    evidence_lines.append(f"- {action}: não confirmado pelo serviço Chromium.")
-                elif action == "scroll":
-                    evidence_lines.append(
-                        "- scroll: solicitado "
-                        f"{evidence.get('requested_delta_y')} px; scrollY "
-                        f"{evidence.get('scroll_y_before')} → {evidence.get('scroll_y_after')}; "
-                        f"deslocamento real {evidence.get('actual_delta_y')} px."
-                    )
-                    if evidence.get("visible_text"):
-                        evidence_lines.append("  Trecho visível após a rolagem: " + evidence["visible_text"][:800].replace("\n", " | "))
-                elif action == "inspect":
-                    elements = evidence.get("elements") or []
-                    evidence_lines.append(f"- inspect: {len(elements)} elementos visíveis registrados (amostra de até 12).")
-                    for element in elements[:8]:
-                        label = str(element.get("text") or element.get("aria_label") or "").strip()
-                        evidence_lines.append(f"  • {element.get('tag', 'elemento')}: {label[:120] or '(sem texto)'}")
-                elif action == "open":
-                    evidence_lines.append(
-                        f"- open: página aberta; título: {evidence.get('title') or '(sem título)'}; URL: {evidence.get('url') or '(não retornada)'}."
-                    )
-            final_text = (final_text + "\n\n" if final_text else "") + "\n".join(evidence_lines)
-        if pause_reason:
-            final_text = (final_text + "\n\n" if final_text else "") + (
-                "🟡 **Tarefa pausada com checkpoint salvo.** "
-                + pause_reason
-                + " Envie **continuar** para retomar do ponto salvo. Consulte /tarefas ou /historico terminal para ver o progresso."
             )
-            if job_id:
-                loop_messages.append({"role": "assistant", "content": final_text})
-                await persist_job("budget_exhausted" if budget_exhausted else "paused")
-        elif job_id:
-            loop_messages.append({"role": "assistant", "content": final_text})
-            await persist_job("completed")
-        data["generated_files"] = generated_files
-        return final_text, data
+            browser_recovery_attempts = state["browser_recovery_attempts"]
+            document_content_attempts = state["document_content_attempts"]
+            file_content_fallback_attempts = state["file_content_fallback_attempts"]
+            malformed_tool_retries = state["malformed_tool_retries"]
+            step_count = state["step_count"]
+            pause_reason = state["pause_reason"]
+            pending_tool = state.get("pending_tool")
+            return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
+
+        async def execute_runtime_tool(name, args, assistant_content, turn_data):
+            nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run, pause_reason
+            state = {
+                "pending_tool": pending_tool,
+                "step_count": step_count,
+                "terminal_calls_total": terminal_calls_total,
+                "terminal_calls_this_run": terminal_calls_this_run,
+                "generated_files": generated_files,
+                "pause_reason": pause_reason,
+            }
+            async def persist_runtime_tool(status: str) -> None:
+                nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run, pause_reason
+                pending_tool = state["pending_tool"]
+                step_count = state["step_count"]
+                terminal_calls_total = state["terminal_calls_total"]
+                terminal_calls_this_run = state["terminal_calls_this_run"]
+                pause_reason = str(state.get("pause_reason") or pause_reason)
+                await persist_job(status)
+
+            result = await execute_agent_tool_call(
+                AgentToolCallContext(
+                    task=job_task,
+                    model_name=active_model_name,
+                    messages=loop_messages,
+                    events=events,
+                    state=state,
+                    data=turn_data,
+                    executor=tool_executor,
+                    persist_job=persist_runtime_tool,
+                    stop_if_cancelled=stop_if_cancelled,
+                    publish_progress=publish_terminal_preview,
+                    is_file_creation_request=is_file_creation_request,
+                    is_document_download_request=is_document_download_request,
+                    log=lambda message: print(f"[webloop] turn={runtime_turn} {message}"),
+                ),
+                name,
+                args,
+                assistant_content,
+            )
+            pending_tool = state["pending_tool"]
+            step_count = state["step_count"]
+            terminal_calls_total = state["terminal_calls_total"]
+            terminal_calls_this_run = state["terminal_calls_this_run"]
+            pause_reason = str(state.get("pause_reason") or pause_reason)
+            if result is None:
+                return True, "", {}
+            return False, result.reply, result.data
+
+        runtime_turn = 0
+        def set_runtime_turn(value: int) -> None:
+            nonlocal runtime_turn
+            runtime_turn = value
+
+        runtime_result = await run_agent_runtime_loop(
+            AgentRuntimeLoopContext(
+                task=str(job_task),
+                messages=loop_messages,
+                request_turn=request_web_turn,
+                parse_tool_call=parse_tool_call,
+                stop_requested=stop_if_cancelled,
+                resolve_no_tool_call=resolve_runtime_no_tool,
+                execute_tool_call=execute_runtime_tool,
+                is_file_creation_request=is_file_creation_request,
+                is_document_download_request=is_document_download_request,
+                has_generated_files=lambda: bool(generated_files),
+                has_file_content_fallback=lambda: file_content_fallback_attempts > 0,
+                set_status=lambda value: loop_status.__setitem__("status", value),
+                on_turn=set_runtime_turn,
+                model_name=active_model_name,
+            )
+        )
+        return runtime_result.reply, runtime_result.data
+
+        async def request_final_turn(messages, use_tools):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
+                return await _model_post(client, messages, use_tools)
+
+        return await finalize_agent_runtime_turn(
+            AgentFinalizationContext(
+                messages=loop_messages,
+                request_model=request_final_turn,
+                parse_tool_call=parse_tool_call,
+                required_browser_steps=required_browser_steps,
+                events=events,
+                pause_reason=pause_reason,
+                budget_exhausted=budget_exhausted,
+                job_id=job_id,
+                persist_job=persist_job,
+                generated_files=generated_files,
+            )
+        )
 
     try:
         if web_loop_active:

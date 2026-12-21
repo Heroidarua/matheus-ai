@@ -162,6 +162,7 @@ async def _run_on_vps(command: str, on_event=None) -> dict[str, Any]:
                 "ok": False, "error": stream_error, "stdout": stdout, "stderr": stderr,
                 "exit_code": exit_code, "workspace": "/home/ada-runner/workspace",
                 "timeout_seconds": timeout_seconds, "executor": "VPS",
+                "uncertain": exit_code is None,
             }
         if exit_code is None:
             return {
@@ -170,6 +171,7 @@ async def _run_on_vps(command: str, on_event=None) -> dict[str, Any]:
                 "stdout": stdout, "stderr": stderr,
                 "workspace": "/home/ada-runner/workspace",
                 "timeout_seconds": timeout_seconds, "executor": "VPS",
+                "uncertain": True,
             }
         return {
             "ok": exit_code == 0,
@@ -182,11 +184,23 @@ async def _run_on_vps(command: str, on_event=None) -> dict[str, Any]:
             "session_note": "Terminal conectado ao VPS; arquivos ficam no workspace persistente do servidor.",
         }
     except httpx.TimeoutException:
-        return {"ok": False, "error": "O streaming da VPS excedeu o limite de espera. Confira se ada-executor está ativo."}
+        return {
+            "ok": False,
+            "uncertain": True,
+            "error": "O streaming da VPS excedeu o limite de espera. O comando pode ter sido executado; verifique o estado antes de repetir.",
+        }
     except httpx.HTTPStatusError as exc:
-        return {"ok": False, "error": f"O executor VPS respondeu com HTTP {exc.response.status_code}."}
+        return {
+            "ok": False,
+            "uncertain": exc.response.status_code >= 500,
+            "error": f"O executor VPS respondeu com HTTP {exc.response.status_code}.",
+        }
     except (httpx.HTTPError, ValueError, TypeError) as exc:
-        return {"ok": False, "error": f"Não foi possível comunicar com o executor VPS ({type(exc).__name__})."}
+        return {
+            "ok": False,
+            "uncertain": True,
+            "error": f"Não foi possível confirmar o resultado no executor VPS ({type(exc).__name__}).",
+        }
 
 
 async def _request_vps_admin_install_tools() -> dict[str, Any]:

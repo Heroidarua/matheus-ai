@@ -183,7 +183,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
     if conn is None:
         items = _VOLATILE.get(owner_id, [])
         return next((dict(item) for item in reversed(items)
-                     if item.get("status") in {"queued", "paused", "running"}), None)
+                     if item.get("status") in {"queued", "paused", "running", "budget_exhausted"}), None)
     try:
         with conn:
             with conn.cursor() as cur:
@@ -191,7 +191,7 @@ def get_pending_job(owner_id: str) -> dict[str, Any] | None:
                 cur.execute(
                     """SELECT id,task,status,state,created_at,updated_at
                        FROM ada_m_agent_jobs WHERE owner_id=%s
-                       AND status IN ('queued','paused','running')
+                       AND status IN ('queued','paused','running','budget_exhausted')
                        ORDER BY updated_at DESC LIMIT 1""",
                     (owner_id,),
                 )
@@ -334,7 +334,8 @@ def heartbeat_job(job_id: str, worker_id: str, lease_seconds: int = _WORKER_LEAS
                        SET heartbeat_at=NOW(),
                            lease_until=NOW() + (%s * INTERVAL '1 second'),
                            updated_at=NOW()
-                       WHERE id=%s AND status='running' AND worker_id=%s""",
+                       WHERE id=%s AND status='running' AND worker_id=%s
+                         AND lease_until > NOW()""",
                     (lease_seconds, job_id, worker_id),
                 )
                 return cur.rowcount == 1
@@ -408,15 +409,35 @@ def save_worker_checkpoint(
                 _ensure(cur)
                 cur.execute(
                     """UPDATE ada_m_agent_jobs
-                       SET task=%s,status=%s,state=%s::jsonb,updated_at=NOW(),
-                           worker_id=CASE WHEN %s='running' THEN worker_id ELSE NULL END,
-                           lease_until=CASE WHEN %s='running' THEN lease_until ELSE NULL END,
-                           heartbeat_at=CASE WHEN %s='running' THEN heartbeat_at ELSE NULL END
+                       SET task=%s,
+                           status=CASE
+                             WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                              AND NOT (%s='paused' AND %s)
+                             THEN 'cancelled' ELSE %s END,
+                           state=CASE
+                             WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                             THEN jsonb_set(%s::jsonb,'{cancel_requested}','true'::jsonb,true)
+                             ELSE %s::jsonb END,
+                           updated_at=NOW(),
+                           worker_id=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN worker_id ELSE NULL END,
+                           lease_until=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN lease_until ELSE NULL END,
+                           heartbeat_at=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN heartbeat_at ELSE NULL END
                        WHERE id=%s AND owner_id=%s
                          AND status='running' AND worker_id=%s
                          AND lease_until > NOW()""",
                     (
-                        _sanitize(task), status, json.dumps(clean, ensure_ascii=False),
+                        _sanitize(task), status, bool(clean.get("pending_tool")), status,
+                        json.dumps(clean, ensure_ascii=False),
+                        json.dumps(clean, ensure_ascii=False),
                         status, status, status, job_id, owner_id, worker_id,
                     ),
                 )
@@ -522,19 +543,19 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
                 cur.execute(
                     """UPDATE ada_m_agent_jobs
                        SET status=CASE
-                             WHEN status IN ('queued','paused') THEN 'cancelled'
+                             WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN 'cancelled'
                              ELSE status END,
                            state=CASE
                              WHEN status='running'
                              THEN jsonb_set(COALESCE(state,'{}'::jsonb),
                                             '{cancel_requested}','true'::jsonb,true)
                              ELSE COALESCE(state,'{}'::jsonb) END,
-                           worker_id=CASE WHEN status IN ('queued','paused') THEN NULL ELSE worker_id END,
-                           lease_until=CASE WHEN status IN ('queued','paused') THEN NULL ELSE lease_until END,
-                           heartbeat_at=CASE WHEN status IN ('queued','paused') THEN NULL ELSE heartbeat_at END,
+                           worker_id=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE worker_id END,
+                           lease_until=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE lease_until END,
+                           heartbeat_at=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE heartbeat_at END,
                            updated_at=NOW()
                        WHERE id=%s AND owner_id=%s
-                         AND status IN ('queued','paused','running')
+                         AND status IN ('queued','paused','running','budget_exhausted')
                        RETURNING status""",
                     (job_id, owner_id),
                 )
@@ -543,6 +564,31 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
             return "not_found_or_finished"
         if row[0] == "cancelled":
             return "cancelled"
+        if row[0] == "paused":
+            return "paused_uncertain"
         return "cancellation_requested"
+    finally:
+        conn.close()
+
+
+def requeue_paused_job(owner_id: str, job_id: str, state: dict[str, Any]) -> bool:
+    """Requeue a paused job only when no side-effect outcome is uncertain."""
+    clean = _clean_state(state)
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para retomar tarefas.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET status='queued',state=%s::jsonb,worker_id=NULL,
+                           lease_until=NULL,heartbeat_at=NULL,updated_at=NOW()
+                       WHERE id=%s AND owner_id=%s AND status IN ('paused','budget_exhausted')
+                         AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb""",
+                    (json.dumps(clean, ensure_ascii=False), job_id, owner_id),
+                )
+                return cur.rowcount == 1
     finally:
         conn.close()

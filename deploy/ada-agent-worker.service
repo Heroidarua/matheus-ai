@@ -1,0 +1,34 @@
+[Unit]
+Description=ADA-M Autonomous Agent Worker
+After=network-online.target ada-m.service
+Wants=network-online.target ada-m.service
+
+[Service]
+Type=simple
+User=ada
+Group=ada-app
+WorkingDirectory=/opt/ada-m
+EnvironmentFile=-/opt/ada-m/.env
+Environment=PYTHONUNBUFFERED=1
+Environment=ADA_AGENT_WORKER_ID=ada-worker-vps-1
+ExecStart=/opt/ada-m-venv/bin/python -m app.agent_worker_main
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=78
+TimeoutStopSec=75
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=350M
+CPUWeight=50
+
+[Install]
+WantedBy=multi-user.target
