@@ -1969,7 +1969,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
     """Executa uma ação limitada no serviço Chromium isolado."""
     if not BROWSER_SERVICE_ENABLED:
         return {"ok": False, "error": "O navegador ainda não está disponível. A configuração interna do serviço precisa ser concluída."}
-    allowed_actions = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
+    allowed_actions = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status", "captcha_check"}
     if action not in allowed_actions:
         return {"ok": False, "error": "Ação de navegador não permitida."}
     if action == "open":
