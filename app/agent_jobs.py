@@ -564,6 +564,8 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
             return "not_found_or_finished"
         if row[0] == "cancelled":
             return "cancelled"
+        if row[0] == "paused":
+            return "paused_uncertain"
         return "cancellation_requested"
     finally:
         conn.close()
