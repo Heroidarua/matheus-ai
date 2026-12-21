@@ -2,24 +2,39 @@ from __future__ import annotations
 
 import pytest
 
-from app.agent_runner import AgentTurnResult
 from app.agent_runtime_loop import AgentRuntimeLoopContext, run_agent_runtime_loop
+
+
+class FakeResponse:
+    def __init__(self, data):
+        self._data = data
+
+    def raise_for_status(self):
+        return None
+
+    def json(self):
+        return self._data
 
 
 @pytest.mark.asyncio
 async def test_runtime_loop_executes_tool_then_returns_final_answer():
-    turns = [
-        AgentTurnResult(data={"choices": []}, content='{"tool":"web_search","args":{"query":"x"}}', tool_call=("web_search", {"query": "x"})),
-        AgentTurnResult(data={"choices": []}, content="Concluído", tool_call=None),
+    responses = [
+        {"choices": [{"message": {"content": "tool call"}}]},
+        {"choices": [{"message": {"content": "Concluído"}}]},
     ]
     executed = []
     statuses = []
+    requested_tool_modes = []
 
     async def request_turn(messages, use_tools):
-        return turns.pop(0)
+        requested_tool_modes.append(use_tools)
+        return FakeResponse(responses.pop(0))
 
     async def stop():
         return False
+
+    def parse_tool_call(content):
+        return ("web_search", {"query": "x"}) if content == "tool call" else None
 
     async def resolve_no_tool(result):
         return False, result.content, result.data
@@ -32,7 +47,7 @@ async def test_runtime_loop_executes_tool_then_returns_final_answer():
         task="pesquise algo",
         messages=[],
         request_turn=request_turn,
-        parse_tool_call=lambda text: None,
+        parse_tool_call=parse_tool_call,
         stop_requested=stop,
         resolve_no_tool_call=resolve_no_tool,
         execute_tool_call=execute_tool,
@@ -47,8 +62,9 @@ async def test_runtime_loop_executes_tool_then_returns_final_answer():
     result = await run_agent_runtime_loop(ctx)
 
     assert result.reply == "Concluído"
-    assert executed == [("web_search", {"query": "x"}, turns[0].content)]
+    assert executed == [("web_search", {"query": "x"}, "tool call")]
     assert statuses == ["Pesquisando…", "Processando…"]
+    assert requested_tool_modes == [True, True]
 
 
 @pytest.mark.asyncio
@@ -57,7 +73,7 @@ async def test_runtime_loop_disables_tools_for_file_content_fallback():
 
     async def request_turn(messages, use_tools):
         use_tools_values.append(use_tools)
-        return AgentTurnResult(data={}, content="conteúdo", tool_call=None)
+        return FakeResponse({"choices": [{"message": {"content": "conteúdo"}}]})
 
     async def stop():
         return False
