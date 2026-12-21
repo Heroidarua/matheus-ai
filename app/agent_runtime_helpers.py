@@ -55,3 +55,31 @@ def format_terminal_reply(result: dict[str, Any]) -> str:
         heading + "\n\n" + output[:10000]
         + f"\n\nCódigo de saída: {exit_code}\nWorkspace: {result.get('workspace', '/home/ada-runner/workspace')}"
     )
+
+
+def build_tool_execution_event(
+    name: str, arguments: dict[str, Any], result: Any, step: int
+) -> dict[str, Any]:
+    """Build a serializable tool result event without transport dependencies."""
+    is_mapping = isinstance(result, dict)
+    return {
+        "step": step,
+        "tool": name,
+        "action": arguments.get("action") if name == "browser" else None,
+        "command": arguments.get("command") if name == "terminal" else None,
+        "ok": bool(result.get("ok", True)) if is_mapping else True,
+        "exit_code": result.get("exit_code") if is_mapping else None,
+        "error": result.get("error") if is_mapping else None,
+        "browser_evidence": ({
+            "url": result.get("url"),
+            "title": result.get("title"),
+            "requested_delta_y": result.get("requested_delta_y"),
+            "scroll_y_before": result.get("scroll_y_before"),
+            "scroll_y_after": result.get("scroll_y_after"),
+            "actual_delta_y": result.get("actual_delta_y"),
+            "scrolled": result.get("scrolled"),
+            "visible_text": str(result.get("visible_text") or "")[:1200],
+            "elements": (result.get("elements") or [])[:12]
+            if isinstance(result.get("elements"), list) else [],
+        } if name == "browser" and is_mapping else None),
+    }
