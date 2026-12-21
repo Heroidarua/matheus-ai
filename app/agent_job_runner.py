@@ -346,6 +346,7 @@ def build_agent_job_runner():
                 "malformed_tool_retries": malformed_tool_retries,
                 "step_count": step_count,
                 "pause_reason": pause_reason,
+                "pending_tool": pending_tool,
             }
 
             def set_pause_reason(value: str) -> None:
@@ -359,7 +360,8 @@ def build_agent_job_runner():
             async def persist_no_tool_job(status: str) -> None:
                 nonlocal browser_recovery_attempts, document_content_attempts
                 nonlocal file_content_fallback_attempts, malformed_tool_retries
-                nonlocal step_count, pause_reason
+                nonlocal step_count, pause_reason, pending_tool
+                pending_tool = state.get("pending_tool")
                 browser_recovery_attempts = state["browser_recovery_attempts"]
                 document_content_attempts = state["document_content_attempts"]
                 file_content_fallback_attempts = state["file_content_fallback_attempts"]
@@ -404,6 +406,7 @@ def build_agent_job_runner():
             malformed_tool_retries = state["malformed_tool_retries"]
             step_count = state["step_count"]
             pause_reason = state["pause_reason"]
+            pending_tool = state.get("pending_tool")
             return resolved.continue_loop, resolved.reply, resolved.data or turn_result.data
 
         async def execute_tool(name, args, assistant_content, turn_data):
