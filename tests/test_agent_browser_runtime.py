@@ -8,7 +8,7 @@ from app.agent_browser_runtime import (
 )
 
 
-def make_context(*, required=("open", "inspect"), resume=False, plan=None, action=None, stop=None):
+def make_context(*, required=("open", "inspect"), resume=False, plan=None, action=None, stop=None, persist=None):
     calls = []
     events = []
     messages = []
@@ -39,6 +39,7 @@ def make_context(*, required=("open", "inspect"), resume=False, plan=None, actio
         events=events, messages=messages, loop_status={}, browser_session_id="browser-1",
         browser_task_plan=plan or (lambda _task: ("https://example.com", None)),
         browser_action=action or default_action, stop_if_cancelled=stop or no_cancel,
+        persist_checkpoint=persist,
     )
     return ctx, calls, events, messages, completed
 
@@ -97,3 +98,22 @@ async def test_cancel_before_browser_action_stops_execution():
     result = await prepare_required_browser_execution(ctx)
     assert result is not None and result.data["cancelled"] is True
     assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_browser_evidence_is_checkpointed_after_each_action_result():
+    persisted = []
+
+    async def persist(result):
+        persisted.append(dict(result))
+
+    ctx, _calls, events, _messages, _completed = make_context(
+        required=("open", "inspect"),
+        persist=persist,
+    )
+    result = await prepare_required_browser_execution(ctx)
+
+    assert result is None
+    assert len(persisted) == 2
+    assert len(events) == 2
+    assert all(item["ok"] for item in persisted)
