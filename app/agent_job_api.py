@@ -1,0 +1,176 @@
+"""Authenticated HTTP API for enqueueing and observing durable ADA-M jobs.
+
+Only this adapter uses FastAPI Request/session state. The background runner
+receives the stable owner ID and non-secret job checkpoint, never a Request.
+"""
+from __future__ import annotations
+
+import secrets
+from typing import Any
+
+from fastapi import APIRouter, HTTPException, Request
+from pydantic import BaseModel, Field
+
+from app.access_control import require_chat_access
+from app.agent_jobs import (
+    enqueue_job,
+    get_job,
+    request_job_cancellation,
+    requeue_paused_job,
+)
+
+router = APIRouter(tags=["ADA-M Agent Jobs"])
+
+
+class AgentJobMessage(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(max_length=40000)
+
+
+class AgentJobCreateRequest(BaseModel):
+    task: str = Field(min_length=1, max_length=8000)
+    conversation_id: str | None = Field(
+        default=None, min_length=8, max_length=128,
+        pattern="^[A-Za-z0-9_-]+$",
+    )
+    mode: str = Field(
+        default="agente",
+        pattern="^(normal|livre|programador|estudo|criativo|agente)$",
+    )
+    response_length: str = Field(
+        default="detalhada", pattern="^(curta|normal|detalhada)$"
+    )
+    messages: list[AgentJobMessage] = Field(default_factory=list, max_length=18)
+
+
+def _owner_id(request: Request) -> str:
+    owner_id = request.session.get("companion_id")
+    if not isinstance(owner_id, str) or len(owner_id) < 12:
+        owner_id = secrets.token_urlsafe(32)
+        request.session["companion_id"] = owner_id
+    return owner_id
+
+
+@router.post("/api/agent/jobs", status_code=202)
+async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request) -> dict[str, Any]:
+    """Queue an authenticated task for the independent worker."""
+    require_chat_access(request)
+    task = payload.task.strip()
+    if not task:
+        raise HTTPException(status_code=422, detail="A tarefa não pode ficar vazia.")
+
+    from app import main
+
+    history = [
+        {"role": item.role, "content": item.content}
+        for item in payload.messages
+    ]
+    if history and not any(item["role"] == "user" for item in history):
+        raise HTTPException(status_code=422, detail="O histórico precisa conter uma mensagem do usuário.")
+    if history:
+        last_user = next(item["content"].strip() for item in reversed(history) if item["role"] == "user")
+        if last_user != task:
+            history.append({"role": "user", "content": task})
+    else:
+        history = [{"role": "user", "content": task}]
+
+    system_prompt = main.build_system_prompt(
+        payload.mode, task, [], payload.response_length
+    )
+    system_prompt += "\n\n" + main.AGENT_TOOLS_SPEC
+    system_prompt += (
+        "\n\nEXECUÇÃO EM SEGUNDO PLANO: não há uma conexão de chat ativa para transmitir "
+        "imagens. Não tente gerar imagens nem afirme que uma imagem foi entregue. "
+        "Use somente ferramentas registradas no runtime de background."
+    )
+    messages = [{"role": "system", "content": system_prompt}, *history]
+    state = {
+        "messages": messages,
+        "conversation_id": payload.conversation_id or "default",
+        "sources": [],
+        "fetched_urls": [],
+        "events": [],
+        "generated_files": [],
+        "step_count": 0,
+        "terminal_calls_total": 0,
+        "terminal_calls_this_run": 0,
+        "pending_tool": None,
+        "resume": False,
+    }
+    job_id = await __import__("asyncio").to_thread(
+        enqueue_job, _owner_id(request), task, state
+    )
+    return {
+        "id": job_id,
+        "status": "queued",
+        "message": "Tarefa adicionada à fila persistente da ADA-M.",
+    }
+
+
+@router.get("/api/agent/jobs/{job_id}")
+async def get_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
+    require_chat_access(request)
+    owner_id = _owner_id(request)
+    job = await __import__("asyncio").to_thread(get_job, owner_id, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    state = job.get("state") or {}
+    return {
+        "id": job["id"],
+        "task": job["task"],
+        "status": job["status"],
+        "created_at": job.get("created_at"),
+        "updated_at": job.get("updated_at"),
+        "attempts": job.get("attempts", 0),
+        "events": state.get("events", [])[-80:],
+        "reply": state.get("reply"),
+        "model": state.get("model"),
+        "generated_files": state.get("generated_files", [])[-30:],
+        "pause_reason": state.get("pause_reason"),
+        "checkpoint_note": state.get("checkpoint_note"),
+    }
+
+
+@router.post("/api/agent/jobs/{job_id}/cancel")
+async def cancel_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
+    require_chat_access(request)
+    result = await __import__("asyncio").to_thread(
+        request_job_cancellation, _owner_id(request), job_id
+    )
+    if result == "not_found_or_finished":
+        raise HTTPException(status_code=404, detail="Tarefa ativa não encontrada.")
+    return {"id": job_id, "result": result}
+
+
+@router.post("/api/agent/jobs/{job_id}/resume", status_code=202)
+async def resume_agent_job_api(job_id: str, request: Request) -> dict[str, Any]:
+    require_chat_access(request)
+    owner_id = _owner_id(request)
+    job = await __import__("asyncio").to_thread(get_job, owner_id, job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Tarefa não encontrada.")
+    if job["status"] != "paused":
+        raise HTTPException(status_code=409, detail="Somente tarefas pausadas podem ser retomadas.")
+    state = dict(job.get("state") or {})
+    if state.get("pending_tool"):
+        raise HTTPException(
+            status_code=409,
+            detail="A tarefa tem uma ferramenta com resultado incerto. Confirme o resultado antes de retomá-la.",
+        )
+    messages = list(state.get("messages") or [])
+    messages.append({
+        "role": "user",
+        "content": (
+            "Retome a tarefa pausada a partir do checkpoint salvo. Continue somente "
+            "as etapas ainda não concluídas; não repita ações já confirmadas."
+        ),
+    })
+    state["messages"] = messages
+    state["resume"] = True
+    state["pause_reason"] = ""
+    requeued = await __import__("asyncio").to_thread(
+        requeue_paused_job, owner_id, job_id, state
+    )
+    if not requeued:
+        raise HTTPException(status_code=409, detail="A tarefa mudou de estado e não pôde ser retomada.")
+    return {"id": job_id, "status": "queued"}
