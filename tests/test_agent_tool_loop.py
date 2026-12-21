@@ -112,3 +112,21 @@ async def test_failed_file_creation_does_not_claim_completion():
     result = await execute_agent_tool_call(ctx, "create_file", {"name": "saida.txt"}, "{}")
     assert result is None
     assert persisted == ["running", "running"]
+
+
+@pytest.mark.asyncio
+async def test_side_effecting_tool_exception_is_paused_as_uncertain():
+    ctx, _events, _messages, persisted, _progress, _logs = make_context({"ok": True})
+
+    class RaisingExecutor:
+        async def execute(self, _name, _args):
+            raise TimeoutError("transport disappeared")
+
+    ctx.executor = RaisingExecutor()
+    result = await execute_agent_tool_call(
+        ctx, "terminal", {"command": "restart service"}, '{"tool":"terminal"}'
+    )
+    assert result is not None
+    assert result.data["tool_outcome_uncertain"] is True
+    assert ctx.state["pending_tool"]["name"] == "terminal"
+    assert persisted == ["running", "paused"]
