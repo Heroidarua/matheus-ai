@@ -412,6 +412,7 @@ def save_worker_checkpoint(
                        SET task=%s,
                            status=CASE
                              WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                              AND NOT (%s='paused' AND %s)
                              THEN 'cancelled' ELSE %s END,
                            state=CASE
                              WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
@@ -434,7 +435,7 @@ def save_worker_checkpoint(
                          AND status='running' AND worker_id=%s
                          AND lease_until > NOW()""",
                     (
-                        _sanitize(task), status,
+                        _sanitize(task), status, bool(clean.get("pending_tool")), status,
                         json.dumps(clean, ensure_ascii=False),
                         json.dumps(clean, ensure_ascii=False),
                         status, status, status, job_id, owner_id, worker_id,
@@ -542,16 +543,16 @@ def request_job_cancellation(owner_id: str, job_id: str) -> str:
                 cur.execute(
                     """UPDATE ada_m_agent_jobs
                        SET status=CASE
-                             WHEN status IN ('queued','paused','budget_exhausted') THEN 'cancelled'
+                             WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN 'cancelled'
                              ELSE status END,
                            state=CASE
                              WHEN status='running'
                              THEN jsonb_set(COALESCE(state,'{}'::jsonb),
                                             '{cancel_requested}','true'::jsonb,true)
                              ELSE COALESCE(state,'{}'::jsonb) END,
-                           worker_id=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE worker_id END,
-                           lease_until=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE lease_until END,
-                           heartbeat_at=CASE WHEN status IN ('queued','paused','budget_exhausted') THEN NULL ELSE heartbeat_at END,
+                           worker_id=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE worker_id END,
+                           lease_until=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE lease_until END,
+                           heartbeat_at=CASE WHEN status IN ('queued','paused','budget_exhausted') AND COALESCE(state->'pending_tool','null'::jsonb)='null'::jsonb THEN NULL ELSE heartbeat_at END,
                            updated_at=NOW()
                        WHERE id=%s AND owner_id=%s
                          AND status IN ('queued','paused','running','budget_exhausted')
