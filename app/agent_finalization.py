@@ -74,7 +74,7 @@ async def finalize_agent_runtime_turn(ctx: AgentFinalizationContext) -> tuple[st
                 if evidence.get("visible_text"):
                     evidence_lines.append(
                         "  Trecho visível após a rolagem: "
-                        + evidence["visible_text"][:800].replace("\\n", " | ")
+                        + evidence["visible_text"][:800].replace("\n", " | ")
                     )
             elif action == "inspect":
                 elements = evidence.get("elements") or []
@@ -91,10 +91,10 @@ async def finalize_agent_runtime_turn(ctx: AgentFinalizationContext) -> tuple[st
                     f"- open: página aberta; título: {evidence.get('title') or '(sem título)'}; "
                     f"URL: {evidence.get('url') or '(não retornada)'}."
                 )
-        final_text = (final_text + "\\n\\n" if final_text else "") + "\\n".join(evidence_lines)
+        final_text = (final_text + "\n\n" if final_text else "") + "\n".join(evidence_lines)
 
     if ctx.pause_reason:
-        final_text = (final_text + "\\n\\n" if final_text else "") + (
+        final_text = (final_text + "\n\n" if final_text else "") + (
             "🟡 **Tarefa pausada com checkpoint salvo.** "
             + ctx.pause_reason
             + " Envie **continuar** para retomar do ponto salvo. Consulte /tarefas ou /historico terminal para ver o progresso."
