@@ -479,9 +479,18 @@ def build_agent_job_runner():
                 }
             return result
 
-        async def persist_browser_checkpoint(result: dict[str, Any]) -> None:
+        async def persist_browser_checkpoint(
+            result: dict[str, Any], confirmed: bool
+        ) -> None:
             nonlocal pending_tool
-            if not (isinstance(result, dict) and result.get("uncertain")):
+            outcome_uncertain = bool(
+                isinstance(result, dict)
+                and (
+                    result.get("uncertain")
+                    or (result.get("ok") and not confirmed)
+                )
+            )
+            if not outcome_uncertain:
                 pending_tool = None
             await persist_job("running")
 
