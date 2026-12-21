@@ -181,3 +181,24 @@ def test_job_cancellation_is_owner_scoped_and_cooperative(monkeypatch, row, expe
     assert "cancel_requested" in sql
     assert params == ("job-1", "owner-1")
     assert conn.closed
+
+
+@pytest.mark.parametrize("row,expected", [
+    ((True,), True),
+    ((False,), False),
+    (None, False),
+])
+def test_job_cancellation_flag_is_owner_scoped(monkeypatch, row, expected):
+    conn = _FetchConnection(row)
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: conn)
+    assert agent_jobs.is_job_cancellation_requested("owner-1", "job-1") is expected
+    sql, params = conn.cursor_instance.statements[-1]
+    assert "WHERE id=%s AND owner_id=%s AND status='running'" in sql
+    assert params == ("job-1", "owner-1")
+    assert conn.closed
+
+
+def test_job_cancellation_flag_requires_durable_database(monkeypatch):
+    monkeypatch.setattr(agent_jobs, "_db", lambda **kwargs: None)
+    with pytest.raises(RuntimeError, match="PostgreSQL persistente"):
+        agent_jobs.is_job_cancellation_requested("owner-1", "job-1")
