@@ -23,6 +23,7 @@ class AgentBrowserRuntimeContext:
     browser_task_plan: Callable[[str], tuple[str | None, int | None]]
     browser_action: Callable[..., Awaitable[dict[str, Any]]]
     stop_if_cancelled: Callable[[], Awaitable[bool]]
+    persist_checkpoint: Callable[[dict[str, Any]], Awaitable[None]] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,7 +54,18 @@ async def prepare_required_browser_execution(
                 "🛑 **Tarefa cancelada.** A abertura da aba já havia sido iniciada; nenhuma nova etapa será executada.",
                 {"model": ctx.active_model_name, "cancelled": True},
             )
-        if not (result.get("ok") and not result.get("fallback_used")):
+        confirmed = bool(result.get("ok") and not result.get("fallback_used"))
+        ctx.events.append({
+            "step": ctx.get_step_count() + 1,
+            "tool": "browser",
+            "action": "new_tab",
+            "ok": confirmed,
+            "error": result.get("error"),
+        })
+        ctx.increment_step_count()
+        if ctx.persist_checkpoint:
+            await ctx.persist_checkpoint(result)
+        if not confirmed:
             error = result.get("error") or "O serviço não confirmou a abertura da aba em branco."
             return AgentBrowserPreparationResult(
                 "❌ **Não consegui abrir uma nova aba em branco no navegador.** " + f"Erro: {error}",
@@ -125,6 +137,10 @@ async def prepare_required_browser_execution(
         }
         ctx.events.append(event)
         ctx.increment_step_count()
+        if confirmed and action in ctx.required_steps:
+            ctx.completed_steps.add(action)
+        if ctx.persist_checkpoint:
+            await ctx.persist_checkpoint(result)
         if not confirmed:
             error = result.get("error") or "O serviço não retornou as evidências obrigatórias para esta ação."
             return AgentBrowserPreparationResult(
@@ -133,9 +149,6 @@ async def prepare_required_browser_execution(
                 "Nenhuma extração HTTP foi usada como substituta.",
                 {"model": ctx.active_model_name, "browser_error": error},
             )
-        if action in ctx.required_steps:
-            ctx.completed_steps.add(action)
-
         if action == "open":
             evidence.append({
                 "action": "open", "url": result.get("url"), "title": result.get("title"),
