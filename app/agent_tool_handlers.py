@@ -90,6 +90,8 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             )
         if action_confirmed and action in ctx.required_browser_steps:
             ctx.completed_browser_steps.add(action)
+        if result.get("uncertain"):
+            return result
         if not result.get("ok") and action == "open" and browser_args.get("url"):
             browser_error = result.get("error", "Falha desconhecida no Chromium")
             fallback = await ctx.tool_web_fetch(browser_args["url"])
