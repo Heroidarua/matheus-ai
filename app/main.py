@@ -3324,6 +3324,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if await stop_if_cancelled():
                 return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             if not call:
+                def _set_agent_pause_reason(value: str) -> None:
+                    nonlocal pause_reason
+                    pause_reason = value
+
+                def _set_agent_step_count(value: int) -> None:
+                    nonlocal step_count
+                    step_count = value
+
                 no_tool_state = {
                     "browser_recovery_attempts": browser_recovery_attempts,
                     "document_content_attempts": document_content_attempts,
@@ -3358,6 +3366,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                         is_file_creation_request=is_file_creation_request,
                         is_document_download_request=is_document_download_request,
                         looks_like_tool_call=looks_like_tool_call,
+                        set_pause_reason=lambda value: _set_agent_pause_reason(value),
+                        set_step_count=lambda value: _set_agent_step_count(value),
                     )
                 )
                 browser_recovery_attempts = no_tool_state["browser_recovery_attempts"]
