@@ -3476,7 +3476,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             run_terminal_command=run_terminal_command,
             terminal_session=terminal_session,
             forward_terminal_event=forward_terminal_event,
-            terminal_calls_total=terminal_calls_total,
             fetched_urls=fetched_urls,
             web_max_fetches=WEB_MAX_FETCHES,
         )
