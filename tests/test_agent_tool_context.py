@@ -16,7 +16,7 @@ def test_agent_tool_context_is_an_explicit_runtime_contract():
         "create_generated_file",
         "run_terminal_command",
         "fetched_urls",
-        "publish_terminal_preview",
+        "emit_event",
     } <= names
 
 
