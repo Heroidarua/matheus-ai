@@ -50,6 +50,7 @@ from app.companion import (
 )
 from app.agent_model_client import AgentModelClient
 from app.agent_runner import request_agent_turn
+from app.agent_finalization import AgentFinalizationContext, finalize_agent_runtime_turn
 from app.agent_browser_runtime import (
     AgentBrowserRuntimeContext,
     prepare_required_browser_execution,
@@ -3576,79 +3577,24 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             if tool_call_result is not None:
                 return tool_call_result.reply, tool_call_result.data
 
-        if pause_reason:
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "A tarefa foi pausada por limite de execução. Não faça novas chamadas de ferramenta agora. "
-                    "Resuma apenas o que foi confirmado, informe a próxima etapa pendente e diga ao usuário que pode enviar 'continuar'. "
-                    "Não declare conclusão."
-                ),
-            })
-            await persist_job("budget_exhausted" if budget_exhausted else "paused")
-        else:
-            loop_messages.append({
-                "role": "system",
-                "content": (
-                    "Limite de rodadas/ferramentas atingido. Pare de executar ações e responda agora. "
-                    "Resuma somente o que foi confirmado pelos resultados das ferramentas, informe testes e erros reais "
-                    "e liste claramente qualquer etapa que ficou pendente. Nunca declare sucesso sem evidência."
-                ),
-            })
         async def request_final_turn(messages, use_tools):
             async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
                 return await _model_post(client, messages, use_tools)
 
-        final_turn = await request_agent_turn(
-            request_final_turn, loop_messages, use_tools=False,
-            parse_tool_call=parse_tool_call,
-        )
-        data = final_turn.data
-        final_text = final_turn.content.strip()
-        if required_browser_steps:
-            evidence_lines = ["**Comprovação técnica do Chromium**"]
-            for action in required_browser_steps:
-                event = next((
-                    item for item in reversed(events)
-                    if item.get("tool") == "browser" and item.get("action") == action and item.get("ok")
-                ), None)
-                evidence = (event or {}).get("browser_evidence") or {}
-                if not event:
-                    evidence_lines.append(f"- {action}: não confirmado pelo serviço Chromium.")
-                elif action == "scroll":
-                    evidence_lines.append(
-                        "- scroll: solicitado "
-                        f"{evidence.get('requested_delta_y')} px; scrollY "
-                        f"{evidence.get('scroll_y_before')} → {evidence.get('scroll_y_after')}; "
-                        f"deslocamento real {evidence.get('actual_delta_y')} px."
-                    )
-                    if evidence.get("visible_text"):
-                        evidence_lines.append("  Trecho visível após a rolagem: " + evidence["visible_text"][:800].replace("\n", " | "))
-                elif action == "inspect":
-                    elements = evidence.get("elements") or []
-                    evidence_lines.append(f"- inspect: {len(elements)} elementos visíveis registrados (amostra de até 12).")
-                    for element in elements[:8]:
-                        label = str(element.get("text") or element.get("aria_label") or "").strip()
-                        evidence_lines.append(f"  • {element.get('tag', 'elemento')}: {label[:120] or '(sem texto)'}")
-                elif action == "open":
-                    evidence_lines.append(
-                        f"- open: página aberta; título: {evidence.get('title') or '(sem título)'}; URL: {evidence.get('url') or '(não retornada)'}."
-                    )
-            final_text = (final_text + "\n\n" if final_text else "") + "\n".join(evidence_lines)
-        if pause_reason:
-            final_text = (final_text + "\n\n" if final_text else "") + (
-                "🟡 **Tarefa pausada com checkpoint salvo.** "
-                + pause_reason
-                + " Envie **continuar** para retomar do ponto salvo. Consulte /tarefas ou /historico terminal para ver o progresso."
+        return await finalize_agent_runtime_turn(
+            AgentFinalizationContext(
+                messages=loop_messages,
+                request_model=request_final_turn,
+                parse_tool_call=parse_tool_call,
+                required_browser_steps=required_browser_steps,
+                events=events,
+                pause_reason=pause_reason,
+                budget_exhausted=budget_exhausted,
+                job_id=job_id,
+                persist_job=persist_job,
+                generated_files=generated_files,
             )
-            if job_id:
-                loop_messages.append({"role": "assistant", "content": final_text})
-                await persist_job("budget_exhausted" if budget_exhausted else "paused")
-        elif job_id:
-            loop_messages.append({"role": "assistant", "content": final_text})
-            await persist_job("completed")
-        data["generated_files"] = generated_files
-        return final_text, data
+        )
 
     try:
         if web_loop_active:
