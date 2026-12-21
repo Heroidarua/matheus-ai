@@ -49,6 +49,21 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
     state = ctx.state
     content = str(ctx.content or "")
     pending = [a for a in ctx.required_browser_steps if a not in ctx.completed_browser_steps]
+    if ctx.required_browser_steps:
+        recent_browser_actions = [
+            (event.get("action"), bool(event.get("ok")))
+            for event in ctx.events
+            if isinstance(event, dict) and event.get("tool") == "browser"
+        ][-8:]
+        print(
+            "[agent_browser_validation] "
+            f"job_id={ctx.job_id!r} "
+            f"required={list(ctx.required_browser_steps)!r} "
+            f"completed={sorted(ctx.completed_browser_steps)!r} "
+            f"pending={pending!r} "
+            f"recovery_attempts={int(state.get('browser_recovery_attempts', 0))} "
+            f"recent_browser_actions={recent_browser_actions!r}"
+        )
     if pending:
         action = pending[0]
         attempts = int(state.get("browser_recovery_attempts", 0))
