@@ -3403,6 +3403,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         )
         tool_executor = AgentToolExecutor(build_agent_tool_handlers(tool_context))
 
+        async def request_web_turn(messages, use_tools):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+                return await _model_post(client, messages, use_tools)
+
         while True:
             if await stop_if_cancelled():
                 return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
@@ -3423,10 +3427,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             # na rodada de recuperação para obrigar o modelo a entregar texto puro.
             use_tools = not file_content_only_mode
             loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
-            async def request_web_turn(messages, use_tools):
-                async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
-                    return await _model_post(client, messages, use_tools)
-
             turn_result = await request_agent_turn(
                 request_web_turn, loop_messages, use_tools=use_tools,
                 parse_tool_call=parse_tool_call,
