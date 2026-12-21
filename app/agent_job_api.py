@@ -80,6 +80,8 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
         payload.mode, task, [], payload.response_length
     )
     system_prompt += "\n\n" + main.AGENT_TOOLS_SPEC
+    if payload.web_search:
+        system_prompt += "\n\nPESQUISA NA WEB SOLICITADA: use web_search e web_fetch para verificar informações atuais antes de responder. Não invente fontes nem resultados."
     system_prompt += (
         "\n\nEXECUÇÃO EM SEGUNDO PLANO: não há uma conexão de chat ativa para transmitir "
         "imagens. Não tente gerar imagens nem afirme que uma imagem foi entregue. "
