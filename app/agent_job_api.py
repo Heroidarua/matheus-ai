@@ -229,8 +229,10 @@ async def reconcile_agent_job_api(
     state["pending_tool"] = None
     state["resume"] = True
     state["pause_reason"] = ""
+    pending_args = pending.get("args") if isinstance(pending.get("args"), dict) else {}
     state.setdefault("events", []).append({
         "tool": tool_name,
+        "action": pending_args.get("action"),
         "ok": ok,
         "manual_reconciliation": True,
         "outcome": payload.outcome,
