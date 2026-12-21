@@ -3450,7 +3450,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 
         tool_context = AgentToolContext(
             asyncio=asyncio,
-            HTTPException=HTTPException,
+            image_error_type=HTTPException,
             session_id=session_id,
             job_task=job_task,
             loop_status=loop_status,
