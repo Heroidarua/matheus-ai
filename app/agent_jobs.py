@@ -42,6 +42,10 @@ def _ensure(cur) -> None:
             updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
     """)
+    cur.execute("ALTER TABLE ada_m_agent_jobs ADD COLUMN IF NOT EXISTS worker_id TEXT")
+    cur.execute("ALTER TABLE ada_m_agent_jobs ADD COLUMN IF NOT EXISTS lease_until TIMESTAMPTZ")
+    cur.execute("ALTER TABLE ada_m_agent_jobs ADD COLUMN IF NOT EXISTS heartbeat_at TIMESTAMPTZ")
+    cur.execute("ALTER TABLE ada_m_agent_jobs ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0")
     cur.execute("""
         CREATE INDEX IF NOT EXISTS ada_m_agent_jobs_owner_updated_idx
         ON ada_m_agent_jobs(owner_id, updated_at DESC)
