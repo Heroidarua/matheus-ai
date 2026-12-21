@@ -417,7 +417,7 @@ def build_agent_job_runner():
                 "pause_reason": pause_reason,
             }
             async def persist_tool_job(status: str) -> None:
-                nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run
+                nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run, pause_reason
                 pending_tool = state["pending_tool"]
                 step_count = state["step_count"]
                 terminal_calls_total = state["terminal_calls_total"]
