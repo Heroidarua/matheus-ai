@@ -2583,7 +2583,7 @@ const history = [];
               : 'A tarefa terminou com status: ' + String(jobResult?.status || 'desconhecido'))
           );
           const finalFiles = Array.isArray(jobResult?.generated_files) ? jobResult.generated_files : [];
-          pending.replaceChildren(renderMarkdown(finalReply, finalFiles));
+          displayAssistantReply(pending, finalReply, [], null, '', finalFiles);
           if (jobResult?.status === 'paused' && jobResult?.pending_tool) {
             const pendingToolName = String(jobResult.pending_tool.name || 'ferramenta');
             const reconcileNote = document.createElement('p');
