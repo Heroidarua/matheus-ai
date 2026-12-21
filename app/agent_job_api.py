@@ -15,6 +15,7 @@ from app.access_control import require_chat_access
 from app.agent_jobs import (
     enqueue_job,
     get_job,
+    get_pending_job,
     request_job_cancellation,
     requeue_paused_job,
 )
@@ -254,3 +255,40 @@ async def reconcile_agent_job_api(
     if not requeued:
         raise HTTPException(status_code=409, detail="A tarefa mudou de estado e não pôde ser reconciliada.")
     return {"id": job_id, "status": "queued", "reconciled": payload.outcome}
+
+
+@router.post("/api/agent/jobs/resume-latest", status_code=202)
+async def resume_latest_agent_job_api(request: Request) -> dict[str, Any]:
+    """Resume the latest queued/running/paused job for the authenticated owner."""
+    require_chat_access(request)
+    owner_id = _owner_id(request)
+    pending = await __import__("asyncio").to_thread(get_pending_job, owner_id)
+    if not pending:
+        raise HTTPException(status_code=404, detail="Não há tarefa pausada ou ativa para retomar.")
+    job_id = str(pending["id"])
+    status = str(pending["status"])
+    if status in {"queued", "running"}:
+        return {"id": job_id, "status": status}
+    state = dict(pending.get("state") or {})
+    if state.get("pending_tool"):
+        raise HTTPException(
+            status_code=409,
+            detail="A última tarefa parou durante uma ferramenta. Verifique a ação pendente e reconcilie o resultado antes de continuar.",
+        )
+    messages = list(state.get("messages") or [])
+    messages.append({
+        "role": "user",
+        "content": (
+            "Retome a tarefa pausada a partir do checkpoint salvo. Continue somente "
+            "as etapas ainda não concluídas; não repita ações já confirmadas."
+        ),
+    })
+    state["messages"] = messages
+    state["resume"] = True
+    state["pause_reason"] = ""
+    requeued = await __import__("asyncio").to_thread(
+        requeue_paused_job, owner_id, job_id, state
+    )
+    if not requeued:
+        raise HTTPException(status_code=409, detail="A tarefa mudou de estado e não pôde ser retomada.")
+    return {"id": job_id, "status": "queued"}
