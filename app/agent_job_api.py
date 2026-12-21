@@ -92,9 +92,27 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
     else:
         history = [{"role": "user", "content": task}]
 
+    try:
+        await __import__("asyncio").to_thread(
+            main.remember_long_term_memory, owner_id, task
+        )
+        recent_context = "\n".join(
+            item["content"] for item in history[-6:]
+        )[-1800:]
+        long_term_items = await __import__("asyncio").to_thread(
+            main.retrieve_long_term_memory, owner_id, recent_context
+        )
+    except Exception as exc:
+        print(f"Background job memory unavailable ({type(exc).__name__})")
+        long_term_items = []
+
+    # The live ADA-M chat uses the unrestricted base prompt for its normal
+    # conversations; preserve that same policy in the background runtime.
     system_prompt = main.build_system_prompt(
-        payload.mode, task, [], payload.response_length
+        "livre", task, long_term_items, payload.response_length
     )
+    if main.is_file_creation_request(task) or main.is_file_download_followup(task, history):
+        system_prompt += "\n\n" + main.FILE_TOOL_INSTRUCTION
     system_prompt += "\n\n" + main.AGENT_TOOLS_SPEC
     if payload.web_search:
         system_prompt += "\n\nPESQUISA NA WEB SOLICITADA: use web_search e web_fetch para verificar informações atuais antes de responder. Não invente fontes nem resultados."
