@@ -3436,7 +3436,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 ),
             })
 
-        terminal_calls = 0
         malformed_tool_retries = 0
         document_content_attempts = 0
         file_content_fallback_attempts = 0
@@ -3444,10 +3443,6 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # Tarefas do agente não têm teto fixo de chamadas. O loop termina quando
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
-        def increment_terminal_calls() -> None:
-            nonlocal terminal_calls
-            terminal_calls += 1
-
         tool_context = AgentToolContext(
             asyncio=asyncio,
             image_error_type=HTTPException,
@@ -3474,8 +3469,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             emit_file=publish_generated_file,
             is_terminal_tool_call_authorized=is_terminal_tool_call_authorized,
             terminal_required=terminal_required,
-            increment_terminal_calls=increment_terminal_calls,
-            terminal_calls_this_run=terminal_calls_this_run,
+            get_terminal_calls_this_run=lambda: terminal_calls_this_run,
+            get_terminal_calls_total=lambda: terminal_calls_total,
             emit_event=publish_terminal_preview,
             redact_terminal_preview=redact_terminal_preview,
             run_terminal_command=run_terminal_command,
