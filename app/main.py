@@ -3210,6 +3210,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 print(f"[webloop] forced terminal execution -> {str(result)[:300]}")
                 return terminal_reply(result), {"model": active_model_name}
 
+        def increment_browser_step_count() -> None:
+            nonlocal step_count
+            step_count += 1
+
         browser_preparation = await prepare_required_browser_execution(
             AgentBrowserRuntimeContext(
                 task=job_task,
@@ -3217,7 +3221,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 active_model_name=active_model_name,
                 required_steps=required_browser_steps,
                 resume=resume_agent_job,
-                step_count=step_count,
+                get_step_count=lambda: step_count,
+                increment_step_count=increment_browser_step_count,
                 completed_steps=completed_browser_steps,
                 events=events,
                 messages=loop_messages,
