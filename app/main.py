@@ -49,6 +49,7 @@ from app.companion import (
     update_companion_state,
 )
 from app.agent_model_client import AgentModelClient
+from app.agent_runner import request_agent_turn
 from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
@@ -3422,17 +3423,17 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             # na rodada de recuperação para obrigar o modelo a entregar texto puro.
             use_tools = not file_content_only_mode
             loop_status["status"] = "Pesquisando…" if turn == 1 else "Processando…"
-            async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
-                resp = await _model_post(client, loop_messages, use_tools)
-            resp.raise_for_status()
-            data = resp.json()
-            choices = data.get("choices") or []
-            if not choices:
-                raise ValueError("O modelo não retornou escolhas")
-            msg = choices[0].get("message") or {}
-            # Preserva chamadas nativas mesmo quando o provedor também envia texto.
-            content_out = normalize_model_message_for_tools(msg)
-            call = parse_tool_call(content_out) if use_tools else None
+            async def request_web_turn(messages, use_tools):
+                async with httpx.AsyncClient(timeout=httpx.Timeout(45.0, connect=8.0)) as client:
+                    return await _model_post(client, messages, use_tools)
+
+            turn_result = await request_agent_turn(
+                request_web_turn, loop_messages, use_tools=use_tools,
+                parse_tool_call=parse_tool_call,
+            )
+            data = turn_result.data
+            content_out = turn_result.content
+            call = turn_result.tool_call
             # File creation is a side effect: accept it only when the original task explicitly requests a file.
             if call and call[0] == "create_file" and not (
                 is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task))
@@ -3739,15 +3740,16 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     "e liste claramente qualquer etapa que ficou pendente. Nunca declare sucesso sem evidência."
                 ),
             })
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
-            resp = await _model_post(client, loop_messages, use_tools=False)
-        resp.raise_for_status()
-        data = resp.json()
-        choices = data.get("choices") or []
-        content_out = (choices[0].get("message") or {}).get("content", "") if choices else ""
-        if isinstance(content_out, list):
-            content_out = "".join(str(x.get("text", "")) for x in content_out if isinstance(x, dict))
-        final_text = (content_out or "").strip()
+        async def request_final_turn(messages, use_tools):
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as client:
+                return await _model_post(client, messages, use_tools)
+
+        final_turn = await request_agent_turn(
+            request_final_turn, loop_messages, use_tools=False,
+            parse_tool_call=parse_tool_call,
+        )
+        data = final_turn.data
+        final_text = final_turn.content.strip()
         if required_browser_steps:
             evidence_lines = ["**Comprovação técnica do Chromium**"]
             for action in required_browser_steps:
