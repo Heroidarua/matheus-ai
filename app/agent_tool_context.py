@@ -16,7 +16,7 @@ class AgentToolContext:
     """Dependencies required by the concrete agent tool handlers."""
 
     asyncio: Any
-    HTTPException: type[Exception]
+    image_error_type: type[Exception]
     session_id: str
     job_task: str
     loop_status: dict[str, str]
