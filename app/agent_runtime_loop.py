@@ -25,7 +25,7 @@ class AgentRuntimeLoopContext:
     parse_tool_call: Callable[[str], Any]
     stop_requested: Callable[[], Awaitable[bool]]
     resolve_no_tool_call: Callable[[AgentTurnResult], Awaitable[tuple[bool, str, dict[str, Any]]]]
-    execute_tool_call: Callable[[str, dict[str, Any], str], Awaitable[tuple[bool, str, dict[str, Any]]]]
+    execute_tool_call: Callable[[str, dict[str, Any], str, dict[str, Any]], Awaitable[tuple[bool, str, dict[str, Any]]]]
     is_file_creation_request: Callable[[str], bool]
     is_document_download_request: Callable[[str], bool]
     has_generated_files: Callable[[], bool]
@@ -88,7 +88,7 @@ async def run_agent_runtime_loop(
         else:
             name, arguments = call
             should_continue, reply, data = await ctx.execute_tool_call(
-                name, arguments, result.content
+                name, arguments, result.content, result.data
             )
 
         if should_continue:
