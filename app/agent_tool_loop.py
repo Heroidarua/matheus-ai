@@ -59,7 +59,14 @@ async def execute_agent_tool_call(
             {"model": ctx.model_name, "cancelled": True},
         )
 
-    result = await ctx.executor.execute(name, args)
+    try:
+        result = await ctx.executor.execute(name, args)
+    except Exception as exc:
+        result = {
+            "ok": False,
+            "uncertain": name in {"terminal", "browser", "create_file", "spiderfoot_scan"},
+            "error": f"Ferramenta interrompida ({type(exc).__name__}); resultado não confirmado.",
+        }
     if name != "terminal":
         ok = bool(result.get("ok", True)) if isinstance(result, dict) else True
         ctx.publish_progress({
