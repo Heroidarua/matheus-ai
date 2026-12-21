@@ -3228,6 +3228,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "status": "Gerando arquivo para download…",
             })
             try:
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de criar o arquivo.", {"model": active_model_name, "cancelled": True})
                 file_metadata = await asyncio.to_thread(
                     create_generated_file, session_id, file_name, file_content
                 )
@@ -3316,6 +3318,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 await persist_job("running")
                 loop_status["status"] = "Executando no terminal isolado…"
                 publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(explicit_command),"status":"Comando enviado ao executor real. Aguardando a saída."})
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar o comando.", {"model": active_model_name, "cancelled": True})
                 result = await run_terminal_command(terminal_session, explicit_command, on_event=forward_terminal_event)
                 publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
                 events.append({
@@ -3754,6 +3758,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 terminal_calls_total += 1
                 terminal_calls_this_run += 1
             await persist_job("running")
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.", {"model": active_model_name, "cancelled": True})
             if name == "generate_image":
                 loop_status["status"] = "Gerando imagem…"
                 try:
