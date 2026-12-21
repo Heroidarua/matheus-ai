@@ -3246,6 +3246,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     "execution": "deterministic_explicit_content",
                 })
                 step_count += 1
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** O arquivo já havia sido salvo antes do pedido de cancelamento; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
                 await persist_job("completed")
                 return (
                     f"✅ Arquivo **{file_metadata.get('file_name', file_name)}** criado. "
@@ -3329,6 +3331,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 })
                 pending_tool = None
                 loop_messages.append({"role": "assistant", "content": terminal_reply(result)})
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** O comando que já estava em execução terminou; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True})
                 await persist_job("completed")
                 print(f"[webloop] forced terminal execution -> {str(result)[:300]}")
                 return terminal_reply(result), {"model": active_model_name}
@@ -3952,6 +3956,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 loop_messages.append({"role": "assistant", "content": final_text})
                 pending_tool = None
                 data["generated_files"] = generated_files
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A ferramenta terminou e o arquivo foi salvo; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
                 publish_terminal_preview({
                     "event": "progress",
                     "phase": "agent_step_result",
