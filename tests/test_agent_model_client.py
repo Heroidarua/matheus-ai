@@ -1,0 +1,100 @@
+from types import SimpleNamespace
+
+import pytest
+
+from app.agent_model_client import AgentModelClient
+
+
+class Response:
+    def __init__(self, status_code, headers=None):
+        self.status_code = status_code
+        self.headers = headers or {}
+
+
+@pytest.mark.asyncio
+async def test_model_client_copies_payload_and_sets_tool_budget():
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append((payload, headers, base_url))
+        return Response(200)
+
+    base_payload = {"model": "gemma", "temperature": 0.7}
+    client = AgentModelClient(
+        base_payload=base_payload,
+        request_completion=request,
+        headers={"Authorization": "Bearer primary"},
+        base_url="https://model.example/v1",
+        tool_call_max_tokens=1234,
+    )
+
+    messages = [{"role": "user", "content": "hello"}]
+    response = await client.complete(object(), messages, use_tools=True)
+
+    assert response.status_code == 200
+    assert calls[0][0] == {
+        "model": "gemma",
+        "temperature": 0.7,
+        "messages": messages,
+        "max_tokens": 1234,
+    }
+    assert base_payload == {"model": "gemma", "temperature": 0.7}
+
+
+@pytest.mark.asyncio
+async def test_model_client_falls_back_on_inferx_rate_limit():
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append((payload, headers, base_url))
+        return Response(429) if len(calls) == 1 else Response(200)
+
+    model_client = AgentModelClient(
+        base_payload={"model": "coder", "max_tokens": 500},
+        request_completion=request,
+        headers={"Authorization": "Bearer inferx"},
+        base_url="https://inferx.example/v1",
+        inferx_selected=True,
+        fallback_base_url="https://primary.example/v1",
+        fallback_model_name="gemma",
+        fallback_headers={"Authorization": "Bearer primary"},
+    )
+
+    response = await model_client.complete(object(), [{"role": "user", "content": "code"}], True)
+
+    assert response.status_code == 200
+    assert len(calls) == 2
+    assert calls[1][0]["model"] == "gemma"
+    assert calls[1][1] == {"Authorization": "Bearer primary"}
+    assert calls[1][2] == "https://primary.example/v1"
+
+
+@pytest.mark.asyncio
+async def test_model_client_retries_transient_status():
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append(payload)
+        return Response(503) if len(calls) < 2 else Response(200)
+
+    async def no_wait(_seconds):
+        return None
+
+    import app.agent_model_client as module
+    original_sleep = module.asyncio.sleep
+    module.asyncio.sleep = no_wait
+    try:
+        model_client = AgentModelClient(
+            base_payload={"model": "gemma"},
+            request_completion=request,
+            headers={},
+            base_url="https://model.example/v1",
+        )
+        response = await model_client.complete(
+            object(), [{"role": "user", "content": "hello"}], False
+        )
+    finally:
+        module.asyncio.sleep = original_sleep
+
+    assert response.status_code == 200
+    assert len(calls) == 2
