@@ -44,6 +44,8 @@ def make_context(**overrides):
         is_file_creation_request=lambda task: "arquivo" in task,
         is_document_download_request=lambda task: "pdf" in task,
         looks_like_tool_call=lambda text: text.lstrip().startswith("{"),
+        set_pause_reason=lambda value: state.__setitem__("pause_reason", value),
+        set_step_count=lambda value: state.__setitem__("step_count", value),
     )
     args.update(overrides)
     return AgentNoToolCallContext(**args), calls
