@@ -17,7 +17,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             image_result = await ctx.generate_image_for_agent(
                 prompt, style, rate_limit_key=str(ctx.session_id)
             )
-            ctx.publish_generated_image(
+            ctx.emit_image(
                 image_result.image_data, image_result.mime_type,
                 prompt, image_result.model,
             )
@@ -112,7 +112,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 ctx.create_generated_file, ctx.session_id, name, content
             )
             ctx.generated_files.append(file_metadata)
-            ctx.publish_generated_file(file_metadata)
+            ctx.emit_file(file_metadata)
             ctx.events.append({
                 "step": ctx.get_step_count(), "tool": "create_file", "ok": True,
                 "file_name": file_metadata["file_name"], "file_id": file_metadata["id"],
@@ -135,7 +135,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             }
         ctx.increment_terminal_calls()
         ctx.loop_status["status"] = f"Executando comando de terminal {ctx.terminal_calls_this_run}…"
-        ctx.publish_terminal_preview({
+        ctx.emit_event({
             "phase": "start", "step": ctx.get_step_count(),
             "command": ctx.redact_terminal_preview(command),
             "status": "Comando enviado ao executor real. Aguardando a saída.",
@@ -143,7 +143,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
         result = await ctx.run_terminal_command(
             ctx.terminal_session, command, on_event=ctx.forward_terminal_event
         )
-        ctx.publish_terminal_preview({
+        ctx.emit_event({
             "phase": "result", "step": ctx.get_step_count(),
             "stdout": ctx.redact_terminal_preview(result.get("stdout")),
             "stderr": ctx.redact_terminal_preview(result.get("stderr")),
