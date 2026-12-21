@@ -48,6 +48,7 @@ from app.companion import (
     get_companion_state,
     update_companion_state,
 )
+from app.agent_model_client import AgentModelClient
 from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
@@ -3060,30 +3061,20 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 
     started_at = time.perf_counter()
 
+    model_client = AgentModelClient(
+        base_payload=payload,
+        request_completion=_request_chat_completion,
+        headers=headers,
+        base_url=active_model_base_url,
+        inferx_selected=inferx_selected,
+        fallback_base_url=fallback_model_base_url,
+        fallback_model_name=fallback_model_name,
+        fallback_headers=fallback_headers,
+        tool_call_max_tokens=TOOL_CALL_MAX_TOKENS,
+    )
+
     async def _model_post(client, msgs: list[dict], use_tools: bool):
-        p = dict(payload)
-        p["messages"] = msgs
-        if use_tools:
-            p["max_tokens"] = TOOL_CALL_MAX_TOKENS
-        response = None
-        for attempt in range(3):
-            response = await _request_chat_completion(client, p, headers, active_model_base_url)
-            if response.status_code == 429 and inferx_selected:
-                print("InferX quota/rate limit reached; retrying with the primary model.")
-                fallback_payload = dict(p)
-                fallback_payload["model"] = fallback_model_name
-                fallback_response = await _request_chat_completion(client, fallback_payload, fallback_headers, fallback_model_base_url)
-                return fallback_response
-            if response.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
-                break
-            retry_after = response.headers.get("retry-after")
-            try:
-                delay = min(max(float(retry_after), 0.5), 4.0) if retry_after else (1.0 * (2 ** attempt))
-            except ValueError:
-                delay = 1.0 * (2 ** attempt)
-            print(f"Model provider HTTP {response.status_code}; retry {attempt + 1}/2 in {delay:.1f}s")
-            await asyncio.sleep(delay)
-        return response
+        return await model_client.complete(client, msgs, use_tools)
 
     async def _run_web_loop() -> tuple[str, dict]:
         """Loop de ferramentas com checkpoints, orçamento por etapa e retomada segura."""
