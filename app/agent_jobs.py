@@ -135,10 +135,28 @@ def save_job(
                     )
                 else:
                     cur.execute(
-                        """UPDATE ada_m_agent_jobs SET task=%s,status=%s,state=%s::jsonb,
-                           updated_at=NOW() WHERE id=%s AND owner_id=%s""",
+                        """UPDATE ada_m_agent_jobs
+                           SET task=%s,
+                               status=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN 'cancelled' ELSE %s END,
+                               state=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN jsonb_set(%s::jsonb,'{cancel_requested}','true'::jsonb,true)
+                                 ELSE %s::jsonb END,
+                               worker_id=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE worker_id END,
+                               lease_until=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE lease_until END,
+                               heartbeat_at=CASE
+                                 WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                                 THEN NULL ELSE heartbeat_at END,
+                               updated_at=NOW()
+                           WHERE id=%s AND owner_id=%s""",
                         (_sanitize(task), status, json.dumps(clean, ensure_ascii=False),
-                         job_id, owner_id),
+                         json.dumps(clean, ensure_ascii=False), job_id, owner_id),
                     )
                     if cur.rowcount == 0:
                         cur.execute(
@@ -436,6 +454,54 @@ def get_job(owner_id: str, job_id: str) -> dict[str, Any] | None:
             "heartbeat_at": row[8].isoformat() if row[8] else None,
             "attempts": row[9],
         }
+    finally:
+        conn.close()
+
+
+
+def is_job_cancellation_requested(owner_id: str, job_id: str) -> bool:
+    """Read the cooperative cancellation flag for a running job owned by this account."""
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para consultar cancelamento.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """SELECT COALESCE(state->'cancel_requested','false'::jsonb) = 'true'::jsonb
+                       FROM ada_m_agent_jobs
+                       WHERE id=%s AND owner_id=%s AND status IN ('running','cancelled') LIMIT 1""",
+                    (job_id, owner_id),
+                )
+                row = cur.fetchone()
+        return bool(row and row[0])
+    finally:
+        conn.close()
+
+
+
+def finalize_job_cancellation(
+    owner_id: str, job_id: str, task: str, state: dict[str, Any]
+) -> bool:
+    """Finalize a cooperative cancellation without a volatile fallback."""
+    clean = _clean_state(state)
+    conn = _db(required=True)
+    if conn is None:
+        raise RuntimeError("PostgreSQL persistente é obrigatório para concluir cancelamento.")
+    try:
+        with conn:
+            with conn.cursor() as cur:
+                _ensure(cur)
+                cur.execute(
+                    """UPDATE ada_m_agent_jobs
+                       SET task=%s,status='cancelled',state=%s::jsonb,
+                           worker_id=NULL,lease_until=NULL,heartbeat_at=NULL,updated_at=NOW()
+                       WHERE id=%s AND owner_id=%s AND status='running'
+                         AND state->'cancel_requested'='true'::jsonb""",
+                    (_sanitize(task), json.dumps(clean, ensure_ascii=False), job_id, owner_id),
+                )
+                return cur.rowcount == 1
     finally:
         conn.close()
 

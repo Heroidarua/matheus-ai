@@ -49,7 +49,7 @@ from app.companion import (
 )
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
-from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request
+from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request, is_job_cancellation_requested as is_agent_job_cancellation_requested, finalize_job_cancellation as finalize_agent_job_cancellation
 from app.response_artifacts import get_response_artifact, save_response_artifact
 from app.generated_files import create_generated_file, get_generated_file
 from app.long_term_memory import (
@@ -3158,9 +3158,41 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "pending_tool": pending_tool,
                 "pause_reason": pause_reason,
             }
+            state["cancel_requested"] = bool(saved_state.get("cancel_requested")) or status == "cancelled"
             await asyncio.to_thread(
                 save_agent_job, session_id, job_id, job_task, status, state
             )
+
+        async def stop_if_cancelled() -> bool:
+            nonlocal pause_reason
+            if not job_id:
+                return False
+            requested = await asyncio.to_thread(
+                is_agent_job_cancellation_requested, session_id, job_id
+            )
+            if not requested:
+                return False
+            pause_reason = "Cancelamento solicitado pelo usuário."
+            state = {
+                "messages": loop_messages,
+                "sources": sources,
+                "fetched_urls": sorted(fetched_urls),
+                "terminal_calls_total": terminal_calls_total,
+                "step_count": step_count,
+                "events": events[-80:],
+                "generated_files": generated_files[-30:],
+                "pending_tool": pending_tool,
+                "pause_reason": pause_reason,
+                "cancel_requested": True,
+            }
+            await asyncio.to_thread(
+                finalize_agent_job_cancellation, session_id, job_id, job_task, state
+            )
+            publish_terminal_preview({
+                "event": "progress", "phase": "agent_cancelled",
+                "status": "Tarefa cancelada com segurança entre etapas.",
+            })
+            return True
 
         file_tool_instruction = (
             "FERRAMENTA DE ARQUIVOS create_file: quando o usuário pedir um arquivo para baixar, "
@@ -3182,6 +3214,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
 
         if job_id:
             await persist_job("running")
+        if await stop_if_cancelled():
+            return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
 
         # Pedidos simples com nome e conteúdo explicitamente citados não dependem
         # de o modelo reconstruir uma chamada JSON de ferramenta.
@@ -3194,6 +3228,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "status": "Gerando arquivo para download…",
             })
             try:
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de criar o arquivo.", {"model": active_model_name, "cancelled": True})
                 file_metadata = await asyncio.to_thread(
                     create_generated_file, session_id, file_name, file_content
                 )
@@ -3210,6 +3246,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     "execution": "deterministic_explicit_content",
                 })
                 step_count += 1
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** O arquivo já havia sido salvo antes do pedido de cancelamento; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
                 await persist_job("completed")
                 return (
                     f"✅ Arquivo **{file_metadata.get('file_name', file_name)}** criado. "
@@ -3266,6 +3304,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             )
 
         if terminal_required:
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             if not is_terminal_configured():
                 return (
                     "❌ **Terminal indisponível:** o executor não está configurado. Confira ADA_EXECUTOR_URL, "
@@ -3280,6 +3320,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 await persist_job("running")
                 loop_status["status"] = "Executando no terminal isolado…"
                 publish_terminal_preview({"phase":"start","step":step_count,"command":redact_terminal_preview(explicit_command),"status":"Comando enviado ao executor real. Aguardando a saída."})
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar o comando.", {"model": active_model_name, "cancelled": True})
                 result = await run_terminal_command(terminal_session, explicit_command, on_event=forward_terminal_event)
                 publish_terminal_preview({"phase":"result","step":step_count,"stdout":redact_terminal_preview(result.get("stdout")),"stderr":redact_terminal_preview(result.get("stderr")),"exit_code":result.get("exit_code"),"ok":result.get("ok"),"error":redact_terminal_preview(result.get("error")),"status":result.get("message") or result.get("error") or ""})
                 events.append({
@@ -3289,6 +3331,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 })
                 pending_tool = None
                 loop_messages.append({"role": "assistant", "content": terminal_reply(result)})
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** O comando que já estava em execução terminou; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True})
                 await persist_job("completed")
                 print(f"[webloop] forced terminal execution -> {str(result)[:300]}")
                 return terminal_reply(result), {"model": active_model_name}
@@ -3296,8 +3340,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # Opening the browser alone is not permission to navigate. Create a blank
         # tab deterministically and return immediately so the model cannot choose a site.
         if required_browser_steps == ("new_tab",) and not resume_agent_job:
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             loop_status["status"] = "Abrindo uma nova aba em branco…"
             blank_tab_result = await tool_browser_action(browser_session_id, action="new_tab")
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A abertura da aba já havia sido iniciada; nenhuma nova etapa será executada.", {"model": active_model_name, "cancelled": True})
             blank_tab_ok = bool(
                 blank_tab_result.get("ok")
                 and not blank_tab_result.get("fallback_used")
@@ -3330,6 +3378,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 ])
             browser_evidence: list[dict[str, Any]] = []
             for browser_action, browser_args in browser_sequence:
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
                 loop_status["status"] = {
                     "open": "Abrindo no Chromium…",
                     "inspect": "Inspecionando elementos visíveis…",
@@ -3448,6 +3498,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         # o modelo conclui a tarefa ou quando uma falha real exige intervenção.
         turn = 0
         while True:
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             turn += 1
             # Se ainda há ações de navegador exigidas pelo pedido, não reserve
             # a última rodada para texto: ela também precisa poder executar a ferramenta.
@@ -3482,6 +3534,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             ):
                 print("[webloop] rejected unsolicited create_file call for a non-file task")
                 call = None
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             if not call:
                 browser_steps_pending = [
                     action for action in required_browser_steps
@@ -3710,6 +3764,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 terminal_calls_total += 1
                 terminal_calls_this_run += 1
             await persist_job("running")
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.", {"model": active_model_name, "cancelled": True})
             if name == "generate_image":
                 loop_status["status"] = "Gerando imagem…"
                 try:
@@ -3902,6 +3958,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 loop_messages.append({"role": "assistant", "content": final_text})
                 pending_tool = None
                 data["generated_files"] = generated_files
+                if await stop_if_cancelled():
+                    return ("🛑 **Tarefa cancelada.** A ferramenta terminou e o arquivo foi salvo; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
                 publish_terminal_preview({
                     "event": "progress",
                     "phase": "agent_step_result",
