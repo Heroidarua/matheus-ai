@@ -86,7 +86,7 @@ async def prepare_required_browser_execution(
         if await ctx.stop_if_cancelled():
             return cancelled
         ctx.loop_status["status"] = status_by_action[action]
-        result = await ctx.browser_action(ctx.session_id, action=action, **args)
+        result = await ctx.browser_action(ctx.browser_session_id, action=action, **args)
         confirmed = bool(result.get("ok") and not result.get("fallback_used"))
         if action == "open":
             confirmed = confirmed and bool(result.get("url"))
