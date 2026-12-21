@@ -55,6 +55,7 @@ from app.agent_browser_runtime import (
     prepare_required_browser_execution,
 )
 from app.agent_tool_executor import AgentToolExecutor
+from app.agent_tool_loop import AgentToolCallContext, execute_agent_tool_call
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
 from app.agent_job_controller import AgentJobController
@@ -3541,63 +3542,39 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 return (content_out or "").strip(), data
 
             name, args = call
-            loop_messages.append({"role": "assistant", "content": content_out})
-            pending_tool = {"name": name, "args": args}
-            step_count += 1
-            if name == "terminal":
-                terminal_calls_total += 1
-                terminal_calls_this_run += 1
-            await persist_job("running")
-            if await stop_if_cancelled():
-                return ("🛑 **Tarefa cancelada.** A execução foi interrompida antes de iniciar a ferramenta.", {"model": active_model_name, "cancelled": True})
-            result = await tool_executor.execute(name, args)
-            if name != "terminal":
-                publish_terminal_preview({
-                    "event": "progress", "phase": "agent_step_result",
-                    "tool": name,
-                    "ok": bool(result.get("ok", True)) if isinstance(result, dict) else True,
-                    "status": (
-                        "Concluído — resultado confirmado"
-                        if not isinstance(result, dict) or result.get("ok", True)
-                        else "Falhou — ferramenta retornou erro"
-                    ),
-                })
-            print(f"[webloop] turn={turn} tool={name} -> {str(result)[:160]}")
-            loop_messages.append({
-                "role": "user",
-                "content": "Resultado da ferramenta:\n" + json.dumps(result, ensure_ascii=False),
-            })
-            events.append(build_tool_execution_event(name, args, result, step_count))
-            # Um arquivo solicitado foi salvo e confirmado: não deixe o modelo
-            # continuar chamando create_file nem gerar anexos de exemplo.
-            if (
-                name == "create_file"
-                and isinstance(result, dict)
-                and result.get("ok")
-                and (is_file_creation_request(str(job_task)) or is_document_download_request(str(job_task)))
-            ):
-                file_info = result.get("file") or {}
-                confirmed_name = str(file_info.get("file_name") or args.get("name") or "arquivo")
-                final_text = (
-                    f"✅ Arquivo **{confirmed_name}** criado e salvo com sucesso. "
-                    "O link para baixar está disponível logo abaixo desta resposta."
-                )
-                loop_messages.append({"role": "assistant", "content": final_text})
-                pending_tool = None
-                data["generated_files"] = generated_files
-                if await stop_if_cancelled():
-                    return ("🛑 **Tarefa cancelada.** A ferramenta terminou e o arquivo foi salvo; nenhuma nova etapa será iniciada.", {"model": active_model_name, "cancelled": True, "generated_files": generated_files})
-                publish_terminal_preview({
-                    "event": "progress",
-                    "phase": "agent_step_result",
-                    "tool": "create_file",
-                    "ok": True,
-                    "status": "Arquivo salvo; tarefa concluída.",
-                })
-                await persist_job("completed")
-                return final_text, data
-            pending_tool = None
-            await persist_job("running")
+            tool_call_state = {
+                "pending_tool": pending_tool,
+                "step_count": step_count,
+                "terminal_calls_total": terminal_calls_total,
+                "terminal_calls_this_run": terminal_calls_this_run,
+                "generated_files": generated_files,
+            }
+            tool_call_result = await execute_agent_tool_call(
+                AgentToolCallContext(
+                    task=job_task,
+                    model_name=active_model_name,
+                    messages=loop_messages,
+                    events=events,
+                    state=tool_call_state,
+                    data=data,
+                    executor=tool_executor,
+                    persist_job=persist_job,
+                    stop_if_cancelled=stop_if_cancelled,
+                    publish_progress=publish_terminal_preview,
+                    is_file_creation_request=is_file_creation_request,
+                    is_document_download_request=is_document_download_request,
+                    log=lambda message: print(f"[webloop] turn={turn} {message}"),
+                ),
+                name,
+                args,
+                content_out,
+            )
+            pending_tool = tool_call_state["pending_tool"]
+            step_count = tool_call_state["step_count"]
+            terminal_calls_total = tool_call_state["terminal_calls_total"]
+            terminal_calls_this_run = tool_call_state["terminal_calls_this_run"]
+            if tool_call_result is not None:
+                return tool_call_result.reply, tool_call_result.data
 
         if pause_reason:
             loop_messages.append({
