@@ -18,15 +18,20 @@ _SECRET_PATTERNS = (
 _MAX_STATE_BYTES = 450_000
 
 
-def _db():
+def _db(*, required: bool = False):
+    """Open PostgreSQL; durable worker operations must never fall back to RAM."""
     import os
     url = os.getenv("DATABASE_URL", "").strip()
     if not url:
+        if required:
+            raise RuntimeError("DATABASE_URL é obrigatório para a fila persistente da ADA-M.")
         return None
     try:
         return psycopg.connect(url, connect_timeout=4)
     except Exception as exc:
-        print(f"Agent job database unavailable ({type(exc).__name__}); using process memory")
+        print(f"Agent job database unavailable ({type(exc).__name__})")
+        if required:
+            raise RuntimeError("PostgreSQL indisponível; a tarefa não pode ser enfileirada/executada com segurança.") from exc
         return None
 
 
@@ -233,18 +238,9 @@ def enqueue_job(owner_id: str, task: str, state: dict[str, Any] | None = None) -
     """Create a durable job that can be claimed by an independent worker."""
     job_id = uuid.uuid4().hex
     clean = _clean_state(state or {})
-    conn = _db()
+    conn = _db(required=True)
     if conn is None:
-        item = {
-            "id": job_id, "owner_id": owner_id, "task": _sanitize(task),
-            "status": "queued", "state": clean,
-            "updated_at": datetime.now(timezone.utc).isoformat(),
-            "attempts": 0, "worker_id": None,
-        }
-        items = _VOLATILE.setdefault(owner_id, [])
-        items.append(item)
-        del items[:-30]
-        return job_id
+        raise RuntimeError("PostgreSQL persistente é obrigatório para operações do worker.")
     try:
         with conn:
             with conn.cursor() as cur:
@@ -266,21 +262,9 @@ def claim_next_job(worker_id: str, lease_seconds: int = _WORKER_LEASE_SECONDS) -
     if not worker_id:
         raise ValueError("worker_id é obrigatório")
     lease_seconds = min(max(int(lease_seconds), 15), 600)
-    conn = _db()
+    conn = _db(required=True)
     if conn is None:
-        candidates = [
-            item for items in _VOLATILE.values() for item in items
-            if item.get("status") == "queued"
-        ]
-        if not candidates:
-            return None
-        item = min(candidates, key=lambda x: x.get("updated_at", ""))
-        item["status"] = "running"
-        item["worker_id"] = worker_id
-        item["attempts"] = int(item.get("attempts", 0)) + 1
-        item["lease_until"] = datetime.now(timezone.utc).timestamp() + lease_seconds
-        item["updated_at"] = datetime.now(timezone.utc).isoformat()
-        return dict(item)
+        raise RuntimeError("PostgreSQL persistente é obrigatório para operações do worker.")
     try:
         with conn:
             with conn.cursor() as cur:
@@ -320,15 +304,9 @@ def claim_next_job(worker_id: str, lease_seconds: int = _WORKER_LEASE_SECONDS) -
 def heartbeat_job(job_id: str, worker_id: str, lease_seconds: int = _WORKER_LEASE_SECONDS) -> bool:
     """Extend a lease only when the caller still owns the running job."""
     lease_seconds = min(max(int(lease_seconds), 15), 600)
-    conn = _db()
+    conn = _db(required=True)
     if conn is None:
-        for items in _VOLATILE.values():
-            for item in items:
-                if item.get("id") == job_id and item.get("status") == "running" and item.get("worker_id") == worker_id:
-                    item["lease_until"] = datetime.now(timezone.utc).timestamp() + lease_seconds
-                    item["updated_at"] = datetime.now(timezone.utc).isoformat()
-                    return True
-        return False
+        raise RuntimeError("PostgreSQL persistente é obrigatório para operações do worker.")
     try:
         with conn:
             with conn.cursor() as cur:
