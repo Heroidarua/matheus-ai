@@ -53,6 +53,7 @@ from app.agent_tool_executor import AgentToolExecutor
 from app.agent_tool_handlers import build_agent_tool_handlers
 from app.agent_tool_context import AgentToolContext
 from app.agent_job_controller import AgentJobController
+from app.agent_event_sink import AgentEventSink
 from app.agent_runtime_helpers import FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
 from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
@@ -2785,23 +2786,18 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     loop_status: dict[str, str] = {"status": ""}
 
     terminal_preview_queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+    event_sink = AgentEventSink(terminal_preview_queue.put_nowait)
 
     def publish_terminal_preview(event: dict[str, Any]) -> None:
-        terminal_preview_queue.put_nowait(event)
+        event_sink.publish(event)
 
     def publish_generated_file(file_metadata: dict[str, Any]) -> None:
         # Envia o arquivo assim que ele é salvo; o botão não depende do retorno final do modelo.
-        terminal_preview_queue.put_nowait({"event": "files", "files": [file_metadata]})
+        event_sink.publish_file(file_metadata)
 
     def publish_generated_image(image_data: str, mime_type: str, prompt: str, model: str) -> None:
         # A imagem é enviada diretamente ao chat; o base64 não entra no contexto do LLM nem no checkpoint.
-        terminal_preview_queue.put_nowait({
-            "event": "image",
-            "image_data": image_data,
-            "mime_type": mime_type,
-            "prompt": prompt[:1800],
-            "model": model,
-        })
+        event_sink.publish_image(image_data, mime_type, prompt, model)
 
     def redact_terminal_preview(value: Any) -> str:
         text_value = str(value or "")
