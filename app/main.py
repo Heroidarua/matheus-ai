@@ -3344,6 +3344,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 return ("🛑 **Tarefa cancelada.** A execução foi interrompida entre etapas; nenhuma nova ferramenta será iniciada.", {"model": active_model_name, "cancelled": True})
             loop_status["status"] = "Abrindo uma nova aba em branco…"
             blank_tab_result = await tool_browser_action(browser_session_id, action="new_tab")
+            if await stop_if_cancelled():
+                return ("🛑 **Tarefa cancelada.** A abertura da aba já havia sido iniciada; nenhuma nova etapa será executada.", {"model": active_model_name, "cancelled": True})
             blank_tab_ok = bool(
                 blank_tab_result.get("ok")
                 and not blank_tab_result.get("fallback_used")
