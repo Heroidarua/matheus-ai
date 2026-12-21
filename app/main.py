@@ -2064,7 +2064,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
             }
         result = response.json()
         if not isinstance(result, dict):
-            return {"ok": False, "error": "O serviço Chromium retornou um formato JSON inesperado."}
+            return {"ok": False, "uncertain": True, "error": "O serviço Chromium retornou um formato JSON inesperado."}
         if action == "network_stop" and result.get("ok") and isinstance(result.get("har"), dict):
             analysis = analyze_har(result["har"])
             result["api_analysis"] = analysis
@@ -2098,7 +2098,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
         }
     except ValueError as exc:
         print(f"[browser] service_invalid_response type={type(exc).__name__} detail={str(exc)[:220]}")
-        return {"ok": False, "error": "O serviço Chromium retornou uma resposta inválida."}
+        return {"ok": False, "uncertain": True, "error": "O serviço Chromium retornou uma resposta inválida; o resultado da ação não foi confirmado."}
 
 
 def parse_tool_call(reply: str):
