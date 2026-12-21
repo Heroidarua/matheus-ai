@@ -33,6 +33,8 @@ class AgentNoToolCallContext:
     is_file_creation_request: Callable[[str], bool]
     is_document_download_request: Callable[[str], bool]
     looks_like_tool_call: Callable[[str], bool]
+    set_pause_reason: Callable[[str], None]
+    set_step_count: Callable[[int], None]
 
 
 @dataclass(slots=True)
@@ -101,6 +103,7 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                     "execution": "document_content_autosave",
                 })
                 state["step_count"] = int(state.get("step_count", 0)) + 1
+                ctx.set_step_count(state["step_count"])
                 ctx.data["generated_files"] = ctx.generated_files
                 reply = (
                     content.strip() + "\n\n---\n\n✅ **PDF criado com sucesso:** "
@@ -200,6 +203,7 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                     "execution": "plain_text_fallback",
                 })
                 state["step_count"] = int(state.get("step_count", 0)) + 1
+                ctx.set_step_count(state["step_count"])
                 ctx.data["generated_files"] = ctx.generated_files
                 ctx.messages.append({
                     "role": "assistant",
@@ -263,6 +267,7 @@ async def resolve_agent_no_tool_call(ctx: AgentNoToolCallContext) -> AgentNoTool
                 "content": "Não consegui obter uma chamada de ferramenta completa e válida. Nenhuma chamada incompleta foi executada.",
             })
             state["pause_reason"] = "Chamada de ferramenta inválida; checkpoint preservado."
+            ctx.set_pause_reason(state["pause_reason"])
             await ctx.persist_job("paused")
         return AgentNoToolCallResult(
             False,
