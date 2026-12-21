@@ -3366,6 +3366,15 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "generated_files": generated_files,
                 "pause_reason": pause_reason,
             }
+            async def persist_runtime_tool(status: str) -> None:
+                nonlocal pending_tool, step_count, terminal_calls_total, terminal_calls_this_run, pause_reason
+                pending_tool = state["pending_tool"]
+                step_count = state["step_count"]
+                terminal_calls_total = state["terminal_calls_total"]
+                terminal_calls_this_run = state["terminal_calls_this_run"]
+                pause_reason = str(state.get("pause_reason") or pause_reason)
+                await persist_job(status)
+
             result = await execute_agent_tool_call(
                 AgentToolCallContext(
                     task=job_task,
@@ -3375,7 +3384,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     state=state,
                     data=turn_data,
                     executor=tool_executor,
-                    persist_job=persist_job,
+                    persist_job=persist_runtime_tool,
                     stop_if_cancelled=stop_if_cancelled,
                     publish_progress=publish_terminal_preview,
                     is_file_creation_request=is_file_creation_request,
