@@ -122,7 +122,6 @@ async def test_background_runner_executes_a_full_model_turn_without_request(monk
     )
 
     assert result.status == "completed"
-    assert result.reply if hasattr(result, "reply") else result.state["reply"] == "Resposta final confirmada."
     assert result.state["reply"] == "Resposta final confirmada."
     assert checkpoints == []
 
