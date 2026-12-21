@@ -28,6 +28,20 @@ Logs:
 journalctl -u ada-agent-worker.service -f
 ```
 
-Não habilite o serviço antes de a API de enfileiramento e a interface de
-acompanhamento estarem integradas. Jobs antigos com status `running` não são
-capturados pelo worker; somente a fila `queued` é consumida.
+O modo **Agente** da interface enfileira tarefas por `/api/agent/jobs`, consulta
+seu estado e permite solicitar cancelamento. A API também oferece retomada e
+reconciliação explícita de ações com resultado incerto. Jobs antigos com status
+`running` não são capturados pelo worker; somente a fila `queued` é consumida.
+
+## Endpoints autenticados
+
+- `POST /api/agent/jobs` — cria uma tarefa `queued`.
+- `GET /api/agent/jobs/{id}` — consulta estado, eventos, arquivos e checkpoint.
+- `POST /api/agent/jobs/{id}/cancel` — solicita cancelamento cooperativo.
+- `POST /api/agent/jobs/{id}/resume` — retoma tarefa pausada sem ferramenta pendente.
+- `POST /api/agent/jobs/{id}/reconcile` — exige confirmação explícita do usuário antes de liberar uma ação de resultado incerto.
+
+O worker usa o ID estável da sessão como proprietário, reconstrói o Chromium a
+partir do ID da conversa e usa o executor privado da VPS. Não recebe cookies,
+objetos `Request` ou chaves de provedor nos checkpoints. Geração de imagem fica
+fora do worker até existir um canal de entrega de imagem em segundo plano.
