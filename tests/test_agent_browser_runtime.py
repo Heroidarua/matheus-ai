@@ -104,8 +104,8 @@ async def test_cancel_before_browser_action_stops_execution():
 async def test_browser_evidence_is_checkpointed_after_each_action_result():
     persisted = []
 
-    async def persist(result):
-        persisted.append(dict(result))
+    async def persist(result, confirmed):
+        persisted.append({**dict(result), "confirmed": confirmed})
 
     ctx, _calls, events, _messages, _completed = make_context(
         required=("open", "inspect"),
@@ -116,4 +116,4 @@ async def test_browser_evidence_is_checkpointed_after_each_action_result():
     assert result is None
     assert len(persisted) == 2
     assert len(events) == 2
-    assert all(item["ok"] for item in persisted)
+    assert all(item["ok"] and item["confirmed"] for item in persisted)
