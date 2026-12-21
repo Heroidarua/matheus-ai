@@ -31,3 +31,15 @@ def test_agent_tool_context_does_not_capture_http_transport_or_secrets():
         "api_key",
         "provider_secret",
     })
+
+
+def test_tool_context_exposes_transport_neutral_event_sinks():
+    names = {field.name for field in fields(AgentToolContext)}
+
+    assert {"emit_event", "emit_file", "emit_image"} <= names
+    assert not names.intersection({
+        "publish_terminal_preview",
+        "publish_generated_file",
+        "publish_generated_image",
+        "sse_queue",
+    })
