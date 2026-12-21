@@ -174,6 +174,23 @@ def build_agent_job_runner():
             browser_task=main.is_browser_task(task),
         )
         document_download_requested = main.is_document_download_request(task)
+        terminal_session: dict[str, Any] = {"companion_id": owner_id}
+        project_id = str(saved.get("dev_agent_project_id") or "")
+        if project_id:
+            from app.dev_agent import _get_project, _project_path
+            project = _get_project(owner_id, project_id)
+            expected_workspace = _project_path(owner_id, project_id)
+            if not project or project.get("workspace_path") != expected_workspace:
+                raise ValueError("O projeto do modo Desenvolvedor não pertence a esta sessão ou possui workspace inválido.")
+            terminal_session["_ada_dev_workspace"] = expected_workspace
+            if messages and messages[0].get("role") == "system":
+                messages[0]["content"] = str(messages[0].get("content") or "") + (
+                    "\\n\\nMODO DESENVOLVEDOR — PROJETO ATIVO: "
+                    + str(project.get("name") or "Projeto")
+                    + ". Workspace exclusivo: " + expected_workspace
+                    + ". Execute comandos somente dentro deste workspace; não faça deploy, push remoto, "
+                    "publicação ou mudanças em produção sem autorização explícita."
+                )
         loop_status: dict[str, str] = {"status": ""}
         runtime_state: dict[str, Any] = {
             **saved,
@@ -299,7 +316,7 @@ def build_agent_job_runner():
             emit_event=emit_event,
             redact_terminal_preview=redact_terminal_preview,
             run_terminal_command=main.run_terminal_command,
-            terminal_session={"companion_id": owner_id},
+            terminal_session=terminal_session,
             forward_terminal_event=forward_terminal_event,
             fetched_urls=fetched_urls,
             web_max_fetches=main.WEB_MAX_FETCHES,
