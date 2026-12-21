@@ -409,15 +409,34 @@ def save_worker_checkpoint(
                 _ensure(cur)
                 cur.execute(
                     """UPDATE ada_m_agent_jobs
-                       SET task=%s,status=%s,state=%s::jsonb,updated_at=NOW(),
-                           worker_id=CASE WHEN %s='running' THEN worker_id ELSE NULL END,
-                           lease_until=CASE WHEN %s='running' THEN lease_until ELSE NULL END,
-                           heartbeat_at=CASE WHEN %s='running' THEN heartbeat_at ELSE NULL END
+                       SET task=%s,
+                           status=CASE
+                             WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                             THEN 'cancelled' ELSE %s END,
+                           state=CASE
+                             WHEN COALESCE(state->'cancel_requested','false'::jsonb)='true'::jsonb
+                             THEN jsonb_set(%s::jsonb,'{cancel_requested}','true'::jsonb,true)
+                             ELSE %s::jsonb END,
+                           updated_at=NOW(),
+                           worker_id=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN worker_id ELSE NULL END,
+                           lease_until=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN lease_until ELSE NULL END,
+                           heartbeat_at=CASE
+                             WHEN %s='running'
+                              AND COALESCE(state->'cancel_requested','false'::jsonb)<>'true'::jsonb
+                             THEN heartbeat_at ELSE NULL END
                        WHERE id=%s AND owner_id=%s
                          AND status='running' AND worker_id=%s
                          AND lease_until > NOW()""",
                     (
-                        _sanitize(task), status, json.dumps(clean, ensure_ascii=False),
+                        _sanitize(task), status,
+                        json.dumps(clean, ensure_ascii=False),
+                        json.dumps(clean, ensure_ascii=False),
                         status, status, status, job_id, owner_id, worker_id,
                     ),
                 )
