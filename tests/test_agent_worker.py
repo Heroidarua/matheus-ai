@@ -142,3 +142,37 @@ def test_worker_rejects_nonterminal_final_status():
         assert "status" in str(exc)
     else:
         raise AssertionError("running is not a valid final result status")
+
+
+def test_worker_cancellation_wins_race_with_runner_completion(monkeypatch):
+    job = {
+        "id": "job-cancel-race",
+        "owner_id": "owner-cancel-race",
+        "task": "Tarefa cancelada no fim",
+        "state": {},
+    }
+    saved = []
+    cancellation_checks = iter([True])
+
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: job)
+    monkeypatch.setattr(worker_module, "heartbeat_job", lambda *_: True)
+    monkeypatch.setattr(
+        worker_module,
+        "is_job_cancellation_requested",
+        lambda *_: next(cancellation_checks, True),
+    )
+    monkeypatch.setattr(
+        worker_module,
+        "save_worker_checkpoint",
+        lambda *args: saved.append(args) or True,
+    )
+
+    async def runner(*_args):
+        return AgentWorkerResult("completed", {"step_count": 5})
+
+    worker = AgentWorker(runner, worker_id="worker-test", heartbeat_interval=3600)
+    assert asyncio.run(worker.run_once()) is True
+
+    assert saved[-1][4] == "cancelled"
+    assert saved[-1][5]["cancel_requested"] is True
+    assert saved[-1][5]["step_count"] == 5
