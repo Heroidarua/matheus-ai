@@ -72,3 +72,33 @@ def test_worker_returns_false_when_queue_is_empty(monkeypatch):
     worker = AgentWorker(lambda *_: None, worker_id="worker-test")
 
     assert asyncio.run(worker.run_once()) is False
+
+
+def test_worker_failure_preserves_latest_checkpoint(monkeypatch):
+    job = {
+        "id": "job-3",
+        "owner_id": "owner-3",
+        "task": "Tarefa com checkpoint",
+        "state": {"step_count": 1},
+    }
+    saved = []
+
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: job)
+    monkeypatch.setattr(worker_module, "heartbeat_job", lambda *_: True)
+    monkeypatch.setattr(
+        worker_module,
+        "save_worker_checkpoint",
+        lambda *args: saved.append(args) or True,
+    )
+
+    async def runner(_job, checkpoint, _cancelled, _shutdown):
+        await checkpoint({"step_count": 4, "events": [{"tool": "search", "ok": True}]})
+        raise RuntimeError("simulated runtime failure")
+
+    worker = AgentWorker(runner, worker_id="worker-test", heartbeat_interval=3600)
+    assert asyncio.run(worker.run_once()) is True
+
+    assert [entry[4] for entry in saved] == ["running", "failed"]
+    assert saved[-1][5]["step_count"] == 4
+    assert saved[-1][5]["events"][0]["tool"] == "search"
+    assert saved[-1][5]["worker_error"] == "RuntimeError"
