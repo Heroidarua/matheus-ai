@@ -154,4 +154,7 @@ async def test_terminal_handler_reads_live_call_counters():
 
     assert result["ok"] is True
     assert context.loop_status["status"] == "Executando comando de terminal 2…"
-    assert calls == [("session-1", "printf ok")]
+    counters.update(run=3, total=8)
+    await handlers["terminal"](command="printf again")
+    assert context.loop_status["status"] == "Executando comando de terminal 3…"
+    assert calls == [("session-1", "printf ok"), ("session-1", "printf again")]
