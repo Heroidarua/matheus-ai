@@ -2060,6 +2060,7 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
                 "error": f"Serviço Chromium HTTP {response.status_code}: {str(detail)[:220]}",
                 "status_code": response.status_code,
                 "retryable": response.status_code in {502, 503, 504},
+                "uncertain": response.status_code in {502, 503, 504},
             }
         result = response.json()
         if not isinstance(result, dict):
@@ -2083,10 +2084,18 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
         return result
     except httpx.TimeoutException as exc:
         print(f"[browser] service_timeout type={type(exc).__name__} url={BROWSER_SERVICE_URL}/v1/action")
-        return {"ok": False, "error": "Tempo esgotado aguardando o serviço Chromium.", "retryable": True}
+        return {
+            "ok": False, "error": "Tempo esgotado aguardando o serviço Chromium.",
+            "retryable": True, "uncertain": True,
+        }
     except httpx.HTTPError as exc:
         print(f"[browser] service_connection_error type={type(exc).__name__} detail={str(exc)[:220]} url={BROWSER_SERVICE_URL}/v1/action")
-        return {"ok": False, "error": f"Falha de conexão com serviço Chromium ({type(exc).__name__}).", "retryable": True}
+        return {
+            "ok": False,
+            "error": f"Falha de conexão com serviço Chromium ({type(exc).__name__}).",
+            "retryable": True,
+            "uncertain": True,
+        }
     except ValueError as exc:
         print(f"[browser] service_invalid_response type={type(exc).__name__} detail={str(exc)[:220]}")
         return {"ok": False, "error": "O serviço Chromium retornou uma resposta inválida."}
