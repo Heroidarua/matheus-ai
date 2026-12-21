@@ -103,3 +103,44 @@ async def test_runtime_loop_disables_tools_for_file_content_fallback():
 
     assert result.reply == "conteúdo"
     assert use_tools_values == [False]
+
+
+@pytest.mark.asyncio
+async def test_runtime_loop_stops_at_configured_turn_budget_without_extra_model_call():
+    calls = []
+
+    async def request_turn(messages, use_tools):
+        calls.append((messages, use_tools))
+        return FakeResponse({"choices": [{"message": {"content": "still working"}}]})
+
+    async def stop():
+        return False
+
+    async def resolve_no_tool(result):
+        return True, "", {}
+
+    async def execute_tool(name, args, content, data):
+        return True, "", {}
+
+    ctx = AgentRuntimeLoopContext(
+        task="continue",
+        messages=[],
+        request_turn=request_turn,
+        parse_tool_call=lambda _text: ("web_search", {"query": "x"}),
+        stop_requested=stop,
+        resolve_no_tool_call=resolve_no_tool,
+        execute_tool_call=execute_tool,
+        is_file_creation_request=lambda _task: False,
+        is_document_download_request=lambda _task: False,
+        has_generated_files=lambda: False,
+        has_file_content_fallback=lambda: False,
+        set_status=lambda _status: None,
+        model_name="test-model",
+        max_turns=2,
+    )
+
+    result = await run_agent_runtime_loop(ctx)
+
+    assert len(calls) == 2
+    assert result.data["budget_exhausted"] is True
+    assert "pausada" in result.reply
