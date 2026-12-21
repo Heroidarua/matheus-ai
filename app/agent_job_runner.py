@@ -338,7 +338,7 @@ def build_agent_job_runner():
         async def resolve_no_tool(turn_result):
             nonlocal browser_recovery_attempts, document_content_attempts
             nonlocal file_content_fallback_attempts, malformed_tool_retries
-            nonlocal step_count, pause_reason
+            nonlocal step_count, pause_reason, pending_tool
             state = {
                 "browser_recovery_attempts": browser_recovery_attempts,
                 "document_content_attempts": document_content_attempts,
