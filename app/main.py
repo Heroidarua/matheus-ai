@@ -55,7 +55,7 @@ from app.agent_tool_context import AgentToolContext
 from app.agent_job_controller import AgentJobController
 from app.agent_event_sink import AgentEventSink
 from app.agent_runtime_helpers import build_tool_execution_event, FILE_TOOL_INSTRUCTION, build_terminal_output_event, format_terminal_reply
-from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, should_run_agent_loop, looks_like_tool_call
+from app.agent_runtime import AGENT_TOOLS_SPEC, normalize_model_message_for_tools, extract_terminal_command, extract_explicit_file_request, extract_generated_document_content, is_document_download_request, is_file_creation_request, is_file_download_followup, is_substantive_document_content, is_agent_task, is_browser_task, is_browser_open_only_request, is_terminal_task, is_admin_install_tools_request, is_security_audit_request, is_terminal_tool_call_authorized, requires_terminal_execution, normalize_tool_url, required_browser_actions, browser_task_plan, parse_tool_call as parse_agent_tool_call, validate_agent_tool_call, should_run_agent_loop, looks_like_tool_call
 from app.terminal_sandbox import is_terminal_configured, run_terminal_command
 from app.agent_execution import AgentExecutionState
 from app.agent_jobs import create_job as create_agent_job, save_job as save_agent_job, get_pending_job as get_pending_agent_job, list_jobs as list_agent_jobs, is_agent_continuation_request, is_job_cancellation_requested as is_agent_job_cancellation_requested, finalize_job_cancellation as finalize_agent_job_cancellation
@@ -2082,89 +2082,10 @@ async def tool_browser_action(session_id: str, action: str, **arguments: Any) ->
 
 
 def parse_tool_call(reply: str):
-    """Extrai e valida uma chamada JSON de ferramenta permitida."""
-    call = parse_agent_tool_call(reply or "", {"web_search", "web_fetch", "calculate", "browser", "terminal", "create_file", "spiderfoot_scan", "generate_image"})
-    if call is None:
-        return None
-    args = call.arguments
-    if call.name == "web_search" and args.get("query"):
-        try:
-            limit = max(1, min(int(args.get("limit", 10)), 20))
-        except (ValueError, TypeError):
-            limit = 10
-        return "web_search", {"query": str(args["query"])[:400], "limit": limit}
-    if call.name == "web_fetch" and args.get("url"):
-        return "web_fetch", {"url": normalize_tool_url(args["url"])[:2000]}
-    if call.name == "spiderfoot_scan" and args.get("target"):
-        try:
-            target = normalize_spiderfoot_target(args["target"])
-        except ValueError:
-            return None
-        return "spiderfoot_scan", {"target": target}
-    if call.name == "calculate" and args.get("expression"):
-        return "calculate", {"expression": str(args["expression"])[:300]}
-    if call.name == "generate_image":
-        prompt = args.get("prompt")
-        style = str(args.get("style", "realista")).strip().lower()
-        if not isinstance(prompt, str) or len(prompt.strip()) < 3 or len(prompt) > 1800:
-            return None
-        if style not in {"realista", "anime", "3d", "ilustracao", "minimalista"}:
-            return None
-        return "generate_image", {"prompt": prompt.strip(), "style": style}
-    if call.name == "create_file":
-        name = args.get("name")
-        content = args.get("content")
-        if not isinstance(name, str) or not name.strip() or len(name) > 180:
-            return None
-        if not isinstance(content, str) or not content.strip() or len(content) > 200000:
-            return None
-        return "create_file", {"name": name.strip(), "content": content}
-    if call.name == "terminal" and args.get("command") is not None:
-        command = args.get("command")
-        if not isinstance(command, str) or not command.strip() or len(command) > 4000:
-            return None
-        return "terminal", {"command": command.strip()}
-    if call.name == "browser" and args.get("action"):
-        action = str(args["action"]).strip().lower()
-        permitted = {"open", "inspect", "click", "fill", "select", "press", "text", "screenshot", "tabs", "new_tab", "close_tab", "back", "forward", "refresh", "close", "hover", "scroll", "network_start", "network_stop", "network_status"}
-        if action not in permitted:
-            return None
-        clean: dict[str, Any] = {"action": action}
-        for key, limit in (("url", 2048), ("selector", 1000), ("text", 5000), ("value", 2000), ("key", 40)):
-            if args.get(key) is not None:
-                clean[key] = (normalize_tool_url(args[key]) if key == "url" else str(args[key]))[:limit]
-        if args.get("index") is not None:
-            try:
-                clean["index"] = max(0, min(int(args["index"]), 79))
-            except (ValueError, TypeError):
-                return None
-        if args.get("tab") is not None:
-            try:
-                clean["tab"] = max(0, min(int(args["tab"]), 7))
-            except (ValueError, TypeError):
-                return None
-        if args.get("full_page") is not None:
-            clean["full_page"] = bool(args["full_page"])
-        if action == "scroll":
-            try:
-                delta_y = int(args.get("delta_y", 700))
-            except (ValueError, TypeError):
-                return None
-            if delta_y < -3000 or delta_y > 3000:
-                return None
-            clean["delta_y"] = delta_y
-        if action == "open" and not clean.get("url"):
-            return None
-        if action in {"click", "fill", "hover"} and not clean.get("selector") and clean.get("index") is None:
-            return None
-        if action in {"select", "press"} and not clean.get("selector") and clean.get("index") is None:
-            return None
-        if action == "select" and "value" not in clean:
-            return None
-        if action == "press" and not clean.get("key"):
-            return None
-        return "browser", clean
-    return None
+    """HTTP adapter wrapper around transport-neutral tool validation."""
+    return validate_agent_tool_call(
+        reply, normalize_spiderfoot_target=normalize_spiderfoot_target
+    )
 
 def is_programming_request(mode: str, message: str) -> bool:
     """Detecta pedidos de desenvolvimento para roteá-los ao modelo coder."""
