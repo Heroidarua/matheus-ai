@@ -40,7 +40,7 @@ async def test_runtime_loop_executes_tool_then_returns_final_answer():
         return False, result.content, result.data
 
     async def execute_tool(name, args, content, data):
-        executed.append((name, args, content, data)
+        executed.append((name, args, content, data))
         return True, "", {}
 
     ctx = AgentRuntimeLoopContext(
