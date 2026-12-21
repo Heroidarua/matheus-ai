@@ -48,9 +48,9 @@ class AgentWorkerResult:
 class AgentWorker:
     """Poll and execute durable jobs with a renewable PostgreSQL lease.
 
-    runner(job, checkpoint, cancellation_requested) must be an independent
-    ADA-M runtime. checkpoint(state) persists progress under the current lease.
-    The runner returns AgentWorkerResult; completion is never inferred.
+    runner(job, checkpoint, cancellation_requested, shutdown_requested) must be
+    an independent ADA-M runtime. checkpoint(state) persists progress under the
+    current lease. The runner returns AgentWorkerResult; completion is never inferred.
     """
 
     def __init__(
@@ -103,6 +103,7 @@ class AgentWorker:
         owner_id = str(job["owner_id"])
         task = str(job["task"])
         lease_lost = asyncio.Event()
+        latest_checkpoint = dict(job.get("state") or {})
         heartbeat_task = asyncio.create_task(
             self._heartbeat_loop(job_id, lease_lost)
         )
@@ -116,6 +117,8 @@ class AgentWorker:
                 raise ValueError("Somente o worker pode finalizar ou pausar uma tarefa; checkpoints intermediários devem permanecer running.")
             if not isinstance(state, Mapping):
                 raise TypeError("Checkpoint deve ser um objeto.")
+            latest_checkpoint.clear()
+            latest_checkpoint.update(dict(state))
             saved = await asyncio.to_thread(
                 save_worker_checkpoint,
                 owner_id,
@@ -171,7 +174,7 @@ class AgentWorker:
         except Exception as exc:
             logger.exception("Agent runtime failed for job %s", job_id)
             if not lease_lost.is_set():
-                failure_state = dict(job.get("state") or {})
+                failure_state = dict(latest_checkpoint)
                 failure_state["worker_error"] = type(exc).__name__
                 try:
                     await asyncio.to_thread(
