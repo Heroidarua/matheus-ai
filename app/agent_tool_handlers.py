@@ -133,8 +133,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
                 "ok": False,
                 "error": "Terminal bloqueado: a tarefa original não autoriza este comando ou ele excede as permissões de auditoria somente leitura.",
             }
-        ctx.increment_terminal_calls()
-        ctx.loop_status["status"] = f"Executando comando de terminal {ctx.terminal_calls_this_run}…"
+        ctx.loop_status["status"] = f"Executando comando de terminal {ctx.get_terminal_calls_this_run()}…"
         ctx.emit_event({
             "phase": "start", "step": ctx.get_step_count(),
             "command": ctx.redact_terminal_preview(command),
@@ -151,7 +150,7 @@ def build_agent_tool_handlers(ctx: Any) -> dict[str, Any]:
             "error": ctx.redact_terminal_preview(result.get("error")),
             "status": result.get("message") or result.get("error") or "",
         })
-        print(f"[webloop] terminal step={ctx.terminal_calls_total} total -> {str(result)[:300]}")
+        print(f"[webloop] terminal step={ctx.get_terminal_calls_total()} total -> {str(result)[:300]}")
         return result
 
     async def execute_web_fetch(url: str, **_ignored: Any) -> dict[str, Any]:
