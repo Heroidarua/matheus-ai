@@ -140,7 +140,7 @@ async def prepare_required_browser_execution(
         if confirmed and action in ctx.required_steps:
             ctx.completed_steps.add(action)
         if ctx.persist_checkpoint:
-            await ctx.persist_checkpoint(result)
+            await ctx.persist_checkpoint(result, confirmed)
         if not confirmed:
             error = result.get("error") or "O serviço não retornou as evidências obrigatórias para esta ação."
             return AgentBrowserPreparationResult(
