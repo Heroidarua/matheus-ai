@@ -24,7 +24,8 @@ from urllib.parse import urlsplit
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from playwright.async_api import Browser, BrowserContext, Page, async_playwright
-from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response\nfrom captcha_detection import detect_captcha
+from network_capture import MAX_NETWORK_EVENTS, build_network_har, record_network_request, record_network_response
+from captcha_detection import detect_captcha
 
 logger = logging.getLogger("ada_browser.audit")
 API_KEY = os.getenv("ADA_BROWSER_API_KEY", "").strip()
@@ -389,7 +390,9 @@ async def browser_action(payload: BrowserAction, x_ada_browser_key: str | None =
             session.active_page = payload.tab
         page = session.pages[session.active_page]
         try:
-            if payload.action == "captcha_check":\n                return {"ok": True, "url": page.url, "captcha": await detect_captcha(page)}\n            if payload.action == "network_start":
+            if payload.action == "captcha_check":
+                return {"ok": True, "url": page.url, "captcha": await detect_captcha(page)}
+            if payload.action == "network_start":
                 session.network_events.clear()
                 session.network_request_index.clear()
                 session.network_capture_bytes = 0
