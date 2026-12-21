@@ -102,3 +102,43 @@ def test_worker_failure_preserves_latest_checkpoint(monkeypatch):
     assert saved[-1][5]["step_count"] == 4
     assert saved[-1][5]["events"][0]["tool"] == "search"
     assert saved[-1][5]["worker_error"] == "RuntimeError"
+
+
+def test_worker_stops_writing_when_heartbeat_reports_lost_lease(monkeypatch):
+    job = {
+        "id": "job-4",
+        "owner_id": "owner-4",
+        "task": "Tarefa com lease perdido",
+        "state": {},
+    }
+    saved = []
+
+    monkeypatch.setattr(worker_module, "claim_next_job", lambda *_: job)
+    monkeypatch.setattr(worker_module, "heartbeat_job", lambda *_: False)
+    monkeypatch.setattr(
+        worker_module,
+        "save_worker_checkpoint",
+        lambda *args: saved.append(args) or True,
+    )
+
+    async def runner(_job, checkpoint, _cancelled, _shutdown):
+        await asyncio.sleep(0.02)
+        await checkpoint({"step_count": 1})
+        return AgentWorkerResult("completed", {"step_count": 1})
+
+    worker = AgentWorker(
+        runner, worker_id="worker-test", heartbeat_interval=0.001
+    )
+    assert asyncio.run(worker.run_once()) is True
+
+    # The worker must not persist a completion after the lease is lost.
+    assert saved == []
+
+
+def test_worker_rejects_nonterminal_final_status():
+    try:
+        AgentWorkerResult("running", {})
+    except ValueError as exc:
+        assert "status" in str(exc)
+    else:
+        raise AssertionError("running is not a valid final result status")
