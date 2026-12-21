@@ -2511,6 +2511,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 "\n\nNAVEGADOR CHROMIUM DISPONÍVEL: use a ferramenta browser para abrir páginas, "
                 "inspecionar links/botões/campos e clicar ou passar o mouse pelo índice retornado, preencher campos, selecionar opções, pressionar teclas, rolar a página para cima/baixo, ler texto, "
                 "tirar screenshots, gerenciar abas e navegar para trás/à frente. "
+                "Depois de abrir uma página ou após uma navegação, use action=captcha_check para detectar desafios. Se houver CAPTCHA, pause a tarefa, explique o tipo identificado e solicite validação humana; nunca tente burlar ou automatizar a solução do desafio. " +
                 "Para descobrir APIs de um site, inicie a captura antes de navegar com action=network_start; depois da exploração finalize com action=network_stop. "
                 "A captura completa retorna um HAR 1.2 com URLs e parâmetros integrais, cabeçalhos, cookies, corpos enviados e corpos recebidos. Os dados ficam temporariamente na memória da sessão, com limite técnico de 40 eventos e 8 MiB de payload por sessão; corpos individuais podem ser truncados a 512 KiB. Ao executar network_stop, a ADA-M recebe também análise agrupada de endpoints, um esqueleto OpenAPI 3.1 e um cliente Python de referência. Não invente schemas que não estejam nos dados observados e nunca execute o cliente gerado automaticamente. "
                 "Exemplos: {\"tool\":\"browser\",\"args\":{\"action\":\"network_start\"}}; "
