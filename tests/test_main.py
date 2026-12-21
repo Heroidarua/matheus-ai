@@ -839,3 +839,24 @@ def test_html_inline_scripts_and_styles_receive_request_nonce():
     nonce = match.group(1)
     assert f'<script nonce="{nonce}">' in response.text
     assert f'<style nonce="{nonce}">' in response.text
+
+
+
+def test_chat_route_does_not_contain_duplicate_agent_runtime_definitions():
+    import ast
+    from pathlib import Path
+
+    source = Path(main.__file__).read_text(encoding="utf-8")
+    tree = ast.parse(source)
+    chat_routes = [
+        node for node in tree.body
+        if isinstance(node, ast.AsyncFunctionDef) and node.name == "chat"
+    ]
+    assert len(chat_routes) == 1
+
+    nested_runtime_defs = [
+        node for node in ast.walk(chat_routes[0])
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and node.name == "_run_web_loop"
+    ]
+    assert len(nested_runtime_defs) <= 1
