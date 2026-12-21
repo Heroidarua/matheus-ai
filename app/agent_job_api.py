@@ -41,6 +41,7 @@ class AgentJobCreateRequest(BaseModel):
         default="detalhada", pattern="^(curta|normal|detalhada)$"
     )
     messages: list[AgentJobMessage] = Field(default_factory=list, max_length=18)
+    dev_agent_project_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
 
 
 def _owner_id(request: Request) -> str:
@@ -96,6 +97,7 @@ async def create_agent_job_api(payload: AgentJobCreateRequest, request: Request)
         "terminal_calls_this_run": 0,
         "pending_tool": None,
         "resume": False,
+        "dev_agent_project_id": payload.dev_agent_project_id,
     }
     job_id = await __import__("asyncio").to_thread(
         enqueue_job, _owner_id(request), task, state
