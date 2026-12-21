@@ -22,9 +22,10 @@ def test_worker_executes_runner_and_persists_explicit_final_result(monkeypatch):
         lambda *args: saved.append(args) or True,
     )
 
-    async def runner(claimed, checkpoint, cancellation_requested):
+    async def runner(claimed, checkpoint, cancellation_requested, shutdown_requested):
         assert claimed["id"] == "job-1"
         assert await cancellation_requested() is False
+        assert await shutdown_requested() is False
         await checkpoint({"step_count": 2, "events": []})
         return AgentWorkerResult("completed", {"step_count": 3})
 
