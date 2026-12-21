@@ -42,6 +42,7 @@ class AgentJobCreateRequest(BaseModel):
     )
     messages: list[AgentJobMessage] = Field(default_factory=list, max_length=18)
     dev_agent_project_id: str | None = Field(default=None, pattern="^[a-f0-9]{32}$")
+    web_search: bool = False
 
 
 def _owner_id(request: Request) -> str:
