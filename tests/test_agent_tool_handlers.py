@@ -136,6 +136,7 @@ async def test_terminal_handler_reads_live_call_counters():
 
     context = SimpleNamespace(
         job_task="execute authorized command",
+        terminal_required=True,
         is_terminal_tool_call_authorized=lambda *args, **kwargs: True,
         get_terminal_calls_this_run=lambda: counters["run"],
         get_terminal_calls_total=lambda: counters["total"],
