@@ -111,6 +111,7 @@ async def test_image_handler_uses_injected_domain_error_not_fastapi_exception():
 
     context = SimpleNamespace(
         loop_status={},
+        session_id="session-1",
         generate_image_for_agent=generate_image,
         emit_image=lambda *args: pytest.fail("image must not be emitted"),
         events=[],
