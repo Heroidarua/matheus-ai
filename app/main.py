@@ -1031,7 +1031,7 @@ def retrieve_knowledge(query: str) -> list[tuple[str, str]]:
 
 
 def build_system_prompt(mode: str, query: str, memory: list[str] | None = None, response_length: str = "detalhada") -> str:
-    prompt = FREE_MODE_SYSTEM_PROMPT if mode == "livre" else BASE_SYSTEM_PROMPT
+    prompt = BASE_SYSTEM_PROMPT
     # Regra compartilhada: também vale em todos os modos.
     prompt += "\n\n" + DEFENSIVE_SECRET_AUDIT_PROMPT
     mode_prompts = {
