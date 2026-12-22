@@ -521,6 +521,9 @@ def test_agent_prompt_documents_installed_tools_and_authorization_boundaries():
         assert tool in AGENT_TOOLS_SPEC
     assert "autorização explícita" in AGENT_TOOLS_SPEC
     assert "Nunca faça varredura ampla da internet" in AGENT_TOOLS_SPEC
+    assert "ESCRITA NO WORKSPACE (OBRIGATÓRIO)" in AGENT_TOOLS_SPEC
+    assert "não alegue bloqueio de escrita sem uma falha real retornada pelo executor" in AGENT_TOOLS_SPEC
+    assert "não armazene número completo de cartão nem CVV/CVC" in AGENT_TOOLS_SPEC
 
 
 def test_agent_prompt_checks_binaries_on_remote_executor():
