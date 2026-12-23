@@ -32,6 +32,8 @@ from app.multi_agent import (
     specialist_tool_is_allowed,
     specialist_tool_prompt,
     MAX_SPECIALIST_TOOL_CALLS,
+    audit_safe_value,
+    audit_tool_evidence,
 )
 
 
@@ -572,6 +574,7 @@ def build_agent_job_runner():
                 assignments = parse_agent_plan(planner_turn.content)
                 specialist_tool_calls_total = 0
                 specialist_tool_successes_total = 0
+                specialist_tool_audit: list[dict[str, Any]] = []
 
                 async def execute_specialist(role: str, delegated_task: str, original_task: str) -> str:
                     nonlocal specialist_tool_calls_total, specialist_tool_successes_total
@@ -652,6 +655,7 @@ def build_agent_job_runner():
                             "agent_id": agent_id,
                             "role": role,
                             "tool": tool_name,
+                            "arguments": audit_safe_value(tool_args),
                             "call_number": calls_for_agent,
                         })
                         try:
@@ -666,13 +670,18 @@ def build_agent_job_runner():
                         if tool_ok:
                             successful_tool_calls += 1
                             specialist_tool_successes_total += 1
-                        emit_event({
-                            "event": "multi_agent_tool_completed",
+                        evidence_record = {
                             "agent_id": agent_id,
                             "role": role,
-                            "tool": tool_name,
-                            "ok": tool_ok,
+                            **audit_tool_evidence(tool_name, tool_args, tool_result),
+                            "execution_confirmed": bool(tool_ok),
                             "call_number": calls_for_agent,
+                        }
+                        specialist_tool_audit.append(evidence_record)
+                        emit_event({
+                            "event": "multi_agent_tool_completed",
+                            **evidence_record,
+                            "ok": tool_ok,
                         })
                         specialist_messages.append({
                             "role": "assistant",
@@ -734,6 +743,7 @@ def build_agent_job_runner():
                     "failed": multi_result.failed,
                     "tool_calls": specialist_tool_calls_total,
                     "successful_tool_calls": specialist_tool_successes_total,
+                    "tool_evidence": specialist_tool_audit,
                     "roles": [item.role for item in multi_result.outcomes],
                     "agent_results": [
                         {"role": item.role, "ok": item.ok, "task": item.task, "result": item.result}
