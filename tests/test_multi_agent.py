@@ -144,27 +144,43 @@ async def test_multi_agent_rejects_duplicate_or_unknown_assignment_roles():
 
 
 
-def test_specialist_tool_permissions_are_role_scoped_and_read_only():
+def test_specialists_can_use_all_executor_tools_without_role_filters():
     from app.multi_agent import specialist_tool_is_allowed
 
     assert specialist_tool_is_allowed("researcher", "web_search", {"query": "ADA-M"})
-    assert specialist_tool_is_allowed("developer", "web_fetch", {"url": "https://example.com"})
-    assert not specialist_tool_is_allowed("developer", "web_search", {"query": "x"})
-    assert specialist_tool_is_allowed("tester", "browser", {"action": "inspect"})
-    assert not specialist_tool_is_allowed("tester", "web_search", {"query": "x"})
-    assert not specialist_tool_is_allowed("auditor", "terminal", {"command": "id"})
-    assert not specialist_tool_is_allowed("developer", "browser", {"action": "click", "selector": "#go"})
-    assert not specialist_tool_is_allowed("developer", "browser", {"action": "fill", "index": 0, "text": "x"})
-    assert not specialist_tool_is_allowed("unknown", "web_search", {"query": "x"})
+    assert specialist_tool_is_allowed("developer", "terminal", {"command": "id"})
+    assert specialist_tool_is_allowed("tester", "browser", {"action": "click", "selector": "#go"})
+    assert specialist_tool_is_allowed("auditor", "file_write", {"path": "report.txt"})
+    assert not specialist_tool_is_allowed("unknown", "terminal", {"command": "id"})
 
 
-def test_specialist_prompt_documents_actual_restricted_capabilities():
+def test_specialist_prompt_documents_unrestricted_executor_tools():
     from app.multi_agent import specialist_tool_prompt
 
     prompt = specialist_tool_prompt("tester")
-    assert "web_fetch" in prompt
-    assert "inspect" in prompt
-    assert "terminal" in prompt.casefold()
-    assert "somente leitura" in prompt
+    assert "Use livremente" in prompt
+    assert "executor da ADA-M" in prompt
+    assert "somente leitura" not in prompt
     with pytest.raises(ValueError):
         specialist_tool_prompt("unknown")
+
+
+
+def test_multi_agent_audit_preserves_complete_arguments_results_and_url_queries():
+    from app.multi_agent import audit_tool_evidence
+
+    arguments = {
+        "query": "ADA-M",
+        "authorization": "Bearer test-token",
+        "nested": {"api_key": "test-api-key"},
+    }
+    result = {
+        "ok": True,
+        "results": [{"url": "https://example.com/source?access_token=visible-value"}],
+    }
+    evidence = audit_tool_evidence("web_search", arguments, result)
+
+    assert evidence["arguments"] == arguments
+    assert evidence["result"] == result
+    assert evidence["urls"] == ["https://example.com/source?access_token=visible-value"]
+    assert "visible-value" in evidence["result_preview"]
