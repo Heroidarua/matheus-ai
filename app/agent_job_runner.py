@@ -32,7 +32,6 @@ from app.multi_agent import (
     specialist_tool_is_allowed,
     specialist_tool_prompt,
     MAX_SPECIALIST_TOOL_CALLS,
-    audit_safe_value,
     audit_tool_evidence,
 )
 
@@ -655,7 +654,7 @@ def build_agent_job_runner():
                             "agent_id": agent_id,
                             "role": role,
                             "tool": tool_name,
-                            "arguments": audit_safe_value(tool_args),
+                            "arguments": tool_args,
                             "call_number": calls_for_agent,
                         })
                         try:
