@@ -38,6 +38,17 @@ SPECIALIST_BROWSER_ACTIONS = frozenset({
 MAX_SPECIALIST_TOOL_CALLS = 6
 
 
+def specialist_tool_is_allowed(role: str, tool_name: str, arguments: Any) -> bool:
+    """Enforce role allowlists and read-only browser actions outside the model prompt."""
+    if role not in SPECIALIST_TOOL_ALLOWLISTS or tool_name not in SPECIALIST_TOOL_ALLOWLISTS[role]:
+        return False
+    if tool_name == "browser":
+        if not isinstance(arguments, dict):
+            return False
+        return str(arguments.get("action") or "").strip().lower() in SPECIALIST_BROWSER_ACTIONS
+    return True
+
+
 def specialist_tool_prompt(role: str) -> str:
     """Describe only the capabilities granted to one specialist role."""
     if role not in SPECIALIST_TOOL_ALLOWLISTS:
