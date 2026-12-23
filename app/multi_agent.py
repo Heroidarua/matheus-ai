@@ -27,7 +27,7 @@ MAX_RESULT_CHARS = 6_000
 # have a dedicated approval/checkpoint flow.
 SPECIALIST_TOOL_ALLOWLISTS = {
     "researcher": frozenset({"web_search", "web_fetch", "browser", "calculate"}),
-    "developer": frozenset({"web_search", "web_fetch", "browser", "calculate"}),
+    "developer": frozenset({"web_fetch", "browser", "calculate"}),
     "auditor": frozenset({"web_search", "web_fetch", "browser", "calculate"}),
     "tester": frozenset({"web_fetch", "browser", "calculate"}),
 }
