@@ -14,9 +14,9 @@ from typing import Any, Awaitable, Callable, Sequence
 
 AGENT_ROLES = {
     "researcher": "Pesquisa fatos, documentação e contexto; separa evidências de hipóteses.",
-    "developer": "Analisa arquitetura e propõe ou implementa mudanças somente pelas ferramentas autorizadas.",
+    "developer": "Analisa arquitetura e código, propõe mudanças e verifica evidências sem alterar arquivos nesta etapa.",
     "auditor": "Revisa segurança, consistência, riscos e possíveis regressões.",
-    "tester": "Define e executa testes permitidos; relata resultados observáveis.",
+    "tester": "Inspeciona fluxos e resultados observáveis por ferramentas somente leitura; não executa comandos nesta etapa.",
 }
 MAX_AGENTS = 4
 MAX_TASK_CHARS = 4_000
