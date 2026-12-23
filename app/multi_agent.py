@@ -111,7 +111,7 @@ def parse_agent_plan(raw: Any, *, max_agents: int = MAX_AGENTS) -> tuple[AgentAs
             raise ValueError("Cada atribuição precisa ser um objeto.")
         role = item.get("role")
         task = item.get("task")
-        if role not in AGENT_ROLES:
+        if not isinstance(role, str) or role not in AGENT_ROLES:
             raise ValueError("O plano contém uma função de agente desconhecida.")
         if role in used_roles:
             raise ValueError("O plano não pode repetir a mesma função.")
