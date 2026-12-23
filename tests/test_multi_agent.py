@@ -149,6 +149,7 @@ def test_specialist_tool_permissions_are_role_scoped_and_read_only():
 
     assert specialist_tool_is_allowed("researcher", "web_search", {"query": "ADA-M"})
     assert specialist_tool_is_allowed("developer", "web_fetch", {"url": "https://example.com"})
+    assert not specialist_tool_is_allowed("developer", "web_search", {"query": "x"})
     assert specialist_tool_is_allowed("tester", "browser", {"action": "inspect"})
     assert not specialist_tool_is_allowed("tester", "web_search", {"query": "x"})
     assert not specialist_tool_is_allowed("auditor", "terminal", {"command": "id"})
