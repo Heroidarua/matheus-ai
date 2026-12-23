@@ -144,7 +144,7 @@ async def run_multi_agent(
     validated = parse_agent_plan(
         [{"role": item.role, "task": item.task} for item in assignments]
     )
-    timeout = max(5, min(int(timeout_seconds), 600))
+    timeout = max(1, min(int(timeout_seconds), 600))
     result_limit = max(200, min(int(max_result_chars), MAX_RESULT_CHARS))
     outcomes: list[AgentOutcome] = []
 
