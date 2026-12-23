@@ -141,3 +141,29 @@ async def test_multi_agent_rejects_duplicate_or_unknown_assignment_roles():
             ],
             executor,
         )
+
+
+
+def test_specialist_tool_permissions_are_role_scoped_and_read_only():
+    from app.multi_agent import specialist_tool_is_allowed
+
+    assert specialist_tool_is_allowed("researcher", "web_search", {"query": "ADA-M"})
+    assert specialist_tool_is_allowed("developer", "web_fetch", {"url": "https://example.com"})
+    assert specialist_tool_is_allowed("tester", "browser", {"action": "inspect"})
+    assert not specialist_tool_is_allowed("tester", "web_search", {"query": "x"})
+    assert not specialist_tool_is_allowed("auditor", "terminal", {"command": "id"})
+    assert not specialist_tool_is_allowed("developer", "browser", {"action": "click", "selector": "#go"})
+    assert not specialist_tool_is_allowed("developer", "browser", {"action": "fill", "index": 0, "text": "x"})
+    assert not specialist_tool_is_allowed("unknown", "web_search", {"query": "x"})
+
+
+def test_specialist_prompt_documents_actual_restricted_capabilities():
+    from app.multi_agent import specialist_tool_prompt
+
+    prompt = specialist_tool_prompt("tester")
+    assert "web_fetch" in prompt
+    assert "inspect" in prompt
+    assert "terminal" in prompt
+    assert "somente leitura" in prompt
+    with pytest.raises(ValueError):
+        specialist_tool_prompt("unknown")
