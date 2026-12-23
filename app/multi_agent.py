@@ -7,6 +7,7 @@ tool permissions or executes model-generated commands directly.
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Sequence
 
@@ -176,3 +177,20 @@ async def run_multi_agent(
             ))
 
     return MultiAgentResult(task=original, outcomes=tuple(outcomes))
+
+
+_MULTI_AGENT_REQUEST = re.compile(
+    r"\b(?:multi[\s-]?agente|equipe de agentes|time de agentes|"
+    r"divida (?:a tarefa|o trabalho) entre agentes|use (?:uma )?equipe de agentes)\b",
+    re.IGNORECASE,
+)
+
+
+def should_use_multi_agent(task: str) -> bool:
+    """Enable delegated analysis only when the user explicitly requests it."""
+    if not isinstance(task, str):
+        return False
+    value = task.strip()
+    if re.search(r"\b(?:não|nao|nunca|jamais)\s+(?:use|utilize|ative|quero)\s+(?:o\s+)?multi[\s-]?agente\b", value, re.IGNORECASE):
+        return False
+    return bool(_MULTI_AGENT_REQUEST.search(value))
