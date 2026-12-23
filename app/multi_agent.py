@@ -75,7 +75,7 @@ def specialist_tool_prompt(role: str) -> str:
         "Terminal, escrita/alteração de arquivos, geração de imagens e varreduras OSINT "
         "não estão disponíveis para especialistas nesta versão."
     )
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 DEFAULT_AGENT_TIMEOUT = 120
 
