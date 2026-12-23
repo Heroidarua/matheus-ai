@@ -27,6 +27,21 @@ MAX_RESULT_CHARS = 6_000
 MAX_SPECIALIST_TOOL_CALLS = 6
 
 
+def audit_tool_evidence(tool_name: str, arguments: Any, result: Any) -> dict[str, Any]:
+    """Return complete specialist tool evidence without redacting arguments or results."""
+    import json
+
+    rendered = json.dumps(result, ensure_ascii=False, default=str)
+    urls = list(dict.fromkeys(re.findall(r"https?://[^\\s<>\\\"']+", rendered)))
+    return {
+        "tool": str(tool_name),
+        "arguments": arguments,
+        "result": result,
+        "result_preview": rendered[:MAX_RESULT_CHARS],
+        "urls": urls,
+    }
+
+
 def specialist_tool_is_allowed(role: str, tool_name: str, arguments: Any) -> bool:
     """Do not apply role-based tool or browser-action filters to specialists."""
     return role in AGENT_ROLES and bool(str(tool_name or "").strip())
