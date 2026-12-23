@@ -177,3 +177,84 @@ async def test_background_runner_executes_tool_and_checkpoints_without_http_requ
     assert len(checkpoints) == 2
     assert checkpoints[0]["pending_tool"]["name"] == "calculate"
     assert checkpoints[1]["pending_tool"] is None
+
+
+
+@pytest.mark.asyncio
+async def test_multi_agent_specialist_executes_real_scoped_search_tool(monkeypatch):
+    from app import main
+
+    install_fake_model_client(
+        monkeypatch,
+        [
+            '{"assignments":[{"role":"researcher","task":"Pesquise a arquitetura atual da ADA-M."}]}',
+            '{"tool":"web_search","args":{"query":"ADA-M arquitetura","limit":3}}',
+            "Encontrei uma fonte documental e usei o resultado da pesquisa para responder.",
+            "Relatório consolidado com base no resultado recebido do pesquisador.",
+        ],
+    )
+    monkeypatch.setattr(main, "USE_ANTHROPIC", False)
+    monkeypatch.setattr(main, "INFERX_BASE_URL", "")
+    monkeypatch.setattr(main, "INFERX_MODEL", "")
+    monkeypatch.setattr(main, "INFERX_API_KEY", "")
+    monkeypatch.setattr(main, "MODEL_BASE_URL", "http://127.0.0.1:11434/v1")
+    monkeypatch.setattr(main, "MODEL_NAME", "gemma4:31b")
+    monkeypatch.setattr(main, "OPENAI_API_KEY", "test-key")
+
+    search_calls = []
+
+    async def fake_search(query, limit):
+        search_calls.append((query, limit))
+        return {
+            "ok": True,
+            "results": [{
+                "title": "Documentação de arquitetura",
+                "url": "https://example.com/ada-m-architecture",
+                "snippet": "Fonte retornada pela ferramenta de pesquisa.",
+            }],
+        }
+
+    monkeypatch.setattr(main, "tool_web_search", fake_search)
+
+    runner = build_agent_job_runner()
+
+    async def checkpoint(_state):
+        return None
+
+    async def no():
+        return False
+
+    result = await runner(
+        {
+            "id": "job-multi-agent-tools",
+            "owner_id": "owner-multi-agent-tools",
+            "task": "Use uma equipe de agentes para pesquisar a arquitetura da ADA-M.",
+            "state": {
+                "messages": [
+                    {"role": "system", "content": "Responda em português."},
+                    {"role": "user", "content": "Use uma equipe de agentes para pesquisar a arquitetura da ADA-M."},
+                ],
+                "conversation_id": "conversation-multi-agent-tools",
+            },
+        },
+        checkpoint,
+        no,
+        no,
+    )
+
+    assert result.status == "completed"
+    assert search_calls == [("ADA-M arquitetura", 3)]
+    events = result.state["events"]
+    assert any(event.get("event") == "multi_agent_tool_started" for event in events)
+    assert any(
+        event.get("event") == "multi_agent_tool_completed" and event.get("ok") is True
+        for event in events
+    )
+    completed = next(event for event in events if event.get("event") == "multi_agent_completed")
+    assert completed["successful"] == 1
+    assert completed["tool_calls"] == 1
+    assert result.state["reply"] == "Relatório consolidado com base no resultado recebido do pesquisador."
+    assert any(
+        "RESULTADOS VERIFICÁVEIS DOS AGENTES ESPECIALIZADOS" in str(message.get("content", ""))
+        for message in result.state["messages"]
+    )
