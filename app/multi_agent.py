@@ -191,6 +191,6 @@ def should_use_multi_agent(task: str) -> bool:
     if not isinstance(task, str):
         return False
     value = task.strip()
-    if re.search(r"\\b(?:não|nao|nunca|jamais)\\s+(?:use|utilize|ative|quero)\\s+(?:o\\s+)?multi[\\s-]?agente\\b", value, re.IGNORECASE):
+    if re.search(r"\b(?:não|nao|nunca|jamais)\s+(?:use|utilize|ative|quero)\s+(?:o\s+)?multi[\s-]?agente\b", value, re.IGNORECASE):
         return False
     return bool(_MULTI_AGENT_REQUEST.search(value))
