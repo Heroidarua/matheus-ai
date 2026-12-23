@@ -571,9 +571,10 @@ def build_agent_job_runner():
                 )
                 assignments = parse_agent_plan(planner_turn.content)
                 specialist_tool_calls_total = 0
+                specialist_tool_successes_total = 0
 
                 async def execute_specialist(role: str, delegated_task: str, original_task: str) -> str:
-                    nonlocal specialist_tool_calls_total
+                    nonlocal specialist_tool_calls_total, specialist_tool_successes_total
                     from app.multi_agent import SPECIALIST_TOOL_ALLOWLISTS
 
                     allowed_tools = SPECIALIST_TOOL_ALLOWLISTS[role]
@@ -597,6 +598,7 @@ def build_agent_job_runner():
                         },
                     ]
                     calls_for_agent = 0
+                    successful_tool_calls = 0
                     agent_id = f"{job_id}:{role}"
                     emit_event({
                         "event": "multi_agent_started",
@@ -621,6 +623,8 @@ def build_agent_job_runner():
                                 "agent_id": agent_id,
                                 "role": role,
                                 "tool_calls": calls_for_agent,
+                                "successful_tool_calls": successful_tool_calls,
+                                "evidence_status": "tool_confirmed" if successful_tool_calls else "model_only_no_tool_evidence",
                                 "ok": True,
                             })
                             return specialist_turn.content
@@ -659,6 +663,9 @@ def build_agent_job_runner():
                                 "error": f"Falha da ferramenta ({type(tool_error).__name__}).",
                             }
                             tool_ok = False
+                        if tool_ok:
+                            successful_tool_calls += 1
+                            specialist_tool_successes_total += 1
                         emit_event({
                             "event": "multi_agent_tool_completed",
                             "agent_id": agent_id,
@@ -695,6 +702,8 @@ def build_agent_job_runner():
                         "agent_id": agent_id,
                         "role": role,
                         "tool_calls": calls_for_agent,
+                        "successful_tool_calls": successful_tool_calls,
+                        "evidence_status": "tool_confirmed" if successful_tool_calls else "model_only_no_tool_evidence",
                         "ok": True,
                         "limit_reached": True,
                     })
@@ -709,8 +718,9 @@ def build_agent_job_runner():
                 report_lines = [
                     "RESULTADOS VERIFICÁVEIS DOS AGENTES ESPECIALIZADOS:",
                     f"Agentes concluídos: {multi_result.successful}; falhas: {multi_result.failed}.",
-                    f"Chamadas de ferramentas realizadas pelos especialistas: {specialist_tool_calls_total}.",
+                    f"Chamadas de ferramentas: {specialist_tool_calls_total}; resultados confirmados: {specialist_tool_successes_total}.",
                     "Cada agente teve conversa independente. Ferramentas de especialistas são somente leitura.",
+                    "Agentes sem ferramenta confirmada produziram análise baseada apenas no contexto do modelo.",
                 ]
                 for outcome in multi_result.outcomes:
                     report_lines.append(
@@ -723,6 +733,7 @@ def build_agent_job_runner():
                     "successful": multi_result.successful,
                     "failed": multi_result.failed,
                     "tool_calls": specialist_tool_calls_total,
+                    "successful_tool_calls": specialist_tool_successes_total,
                     "roles": [item.role for item in multi_result.outcomes],
                     "agent_results": [
                         {"role": item.role, "ok": item.ok, "task": item.task, "result": item.result}
