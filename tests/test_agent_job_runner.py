@@ -253,6 +253,12 @@ async def test_multi_agent_specialist_executes_real_scoped_search_tool(monkeypat
     completed = next(event for event in events if event.get("event") == "multi_agent_completed")
     assert completed["successful"] == 1
     assert completed["tool_calls"] == 1
+    assert len(completed["tool_evidence"]) == 1
+    evidence = completed["tool_evidence"][0]
+    assert evidence["role"] == "researcher"
+    assert evidence["tool"] == "web_search"
+    assert evidence["execution_confirmed"] is True
+    assert evidence["urls"] == ["https://example.com/ada-m-architecture"]
     assert result.state["reply"] == "Relatório consolidado com base no resultado recebido do pesquisador."
     assert any(
         "RESULTADOS VERIFICÁVEIS DOS AGENTES ESPECIALIZADOS" in str(message.get("content", ""))
