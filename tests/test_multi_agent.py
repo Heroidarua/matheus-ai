@@ -163,7 +163,7 @@ def test_specialist_prompt_documents_actual_restricted_capabilities():
     prompt = specialist_tool_prompt("tester")
     assert "web_fetch" in prompt
     assert "inspect" in prompt
-    assert "terminal" in prompt
+    assert "terminal" in prompt.casefold()
     assert "somente leitura" in prompt
     with pytest.raises(ValueError):
         specialist_tool_prompt("unknown")
