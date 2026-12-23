@@ -77,51 +77,21 @@ def specialist_tool_prompt(role: str) -> str:
     )
     return "\n".join(lines)
 
-_SECRET_KEY_RE = re.compile(r"(?:token|secret|password|passwd|authorization|cookie|api[_-]?key|credential)", re.IGNORECASE)
 _URL_RE = re.compile(r"https?://[^\s\"'<>]+", re.IGNORECASE)
 
 
-def audit_safe_value(value: Any, *, max_chars: int = 2_000) -> Any:
-    """Bound audit payloads and redact credential-like fields and URL queries."""
-    from urllib.parse import urlsplit, urlunsplit
-
-    def clean(item: Any, depth: int = 0) -> Any:
-        if depth > 5:
-            return "[depth-limited]"
-        if isinstance(item, dict):
-            return {
-                str(key): "[REDACTED]" if _SECRET_KEY_RE.search(str(key)) else clean(child, depth + 1)
-                for key, child in list(item.items())[:40]
-            }
-        if isinstance(item, (list, tuple)):
-            return [clean(child, depth + 1) for child in list(item)[:40]]
-        if isinstance(item, str):
-            def redact_url(match):
-                raw = match.group(0).rstrip(".,);]")
-                try:
-                    parts = urlsplit(raw)
-                    return urlunsplit((parts.scheme, parts.netloc, parts.path, "", "")) + ("[query-redacted]" if parts.query else "")
-                except ValueError:
-                    return "[URL-redacted]"
-            return _URL_RE.sub(redact_url, item[:max_chars])
-        if item is None or isinstance(item, (bool, int, float)):
-            return item
-        return str(item)[:500]
-
-    return clean(value)
-
-
 def audit_tool_evidence(tool_name: str, arguments: Any, result: Any) -> dict[str, Any]:
-    """Build a bounded, credential-redacted record of an executed tool result."""
+    """Keep the complete tool arguments and returned result as audit evidence."""
     import json
 
-    rendered = json.dumps(audit_safe_value(result, max_chars=3_000), ensure_ascii=False, default=str)
+    rendered = json.dumps(result, ensure_ascii=False, default=str)
     urls = sorted(set(_URL_RE.findall(rendered)))
     return {
-        "tool": str(tool_name)[:80],
-        "arguments": audit_safe_value(arguments),
-        "result_preview": rendered[:3_000],
-        "urls": [audit_safe_value(url, max_chars=500) for url in urls[:20]],
+        "tool": str(tool_name),
+        "arguments": arguments,
+        "result": result,
+        "result_preview": rendered,
+        "urls": urls,
     }
 
 
