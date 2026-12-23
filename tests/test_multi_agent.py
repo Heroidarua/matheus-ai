@@ -114,16 +114,17 @@ async def test_multi_agent_records_failure_and_continues():
 @pytest.mark.asyncio
 async def test_multi_agent_timeout_is_reported_without_claiming_success():
     async def executor(role, delegated_task, original_task):
-        await asyncio.sleep(0.1)
+        await asyncio.sleep(1.2)
         return "Tarde demais"
 
     result = await run_multi_agent(
         "Revisar",
         [AgentAssignment("tester", "Testar")],
         executor,
-        timeout_seconds=5,
+        timeout_seconds=1,
     )
-    assert result.outcomes[0].ok is True
+    assert result.outcomes[0].ok is False
+    assert "Tempo limite excedido" in result.outcomes[0].result
 
 
 @pytest.mark.asyncio
