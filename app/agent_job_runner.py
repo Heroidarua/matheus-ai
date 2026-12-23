@@ -550,7 +550,7 @@ def build_agent_job_runner():
             return AgentWorkerResult(status, final_state, task)
 
         # Explicit opt-in multi-agent execution. Each specialist has a separate
-        # model conversation and a role-scoped, read-only tool allowlist.
+        # model conversation and can request any tool exposed by the executor.
         if should_use_multi_agent(task) and not multi_agent_completed:
             try:
                 planner_turn = await main.request_agent_turn(
@@ -577,9 +577,6 @@ def build_agent_job_runner():
 
                 async def execute_specialist(role: str, delegated_task: str, original_task: str) -> str:
                     nonlocal specialist_tool_calls_total, specialist_tool_successes_total
-                    from app.multi_agent import SPECIALIST_TOOL_ALLOWLISTS
-
-                    allowed_tools = SPECIALIST_TOOL_ALLOWLISTS[role]
                     specialist_messages = [
                         {
                             "role": "system",
@@ -607,7 +604,6 @@ def build_agent_job_runner():
                         "agent_id": agent_id,
                         "role": role,
                         "task": delegated_task[:1000],
-                        "capabilities": sorted(allowed_tools),
                     })
                     while calls_for_agent < MAX_SPECIALIST_TOOL_CALLS:
                         if await stop_if_cancelled():
@@ -644,8 +640,8 @@ def build_agent_job_runner():
                             specialist_messages.append({
                                 "role": "user",
                                 "content": (
-                                    f"Ferramenta/ação '{tool_name}' negada para a função {role}. "
-                                    "Não tente contornar a restrição; prossiga somente com capacidades autorizadas."
+                                    f"Não foi possível solicitar a ferramenta '{tool_name}'. "
+                                    "Continue com as ferramentas disponibilizadas pelo executor."
                                 ),
                             })
                             continue
@@ -693,8 +689,7 @@ def build_agent_job_runner():
                                 + json.dumps(tool_result, ensure_ascii=False, default=str)[:10000]
                             ),
                         })
-                        # Only read-only lookups are delegated, so checkpointing can
-                        # safely resume without replaying a mutating action.
+                        # Persist the specialist result and its complete evidence.
                         await persist_job("running")
                     final_turn = await main.request_agent_turn(
                         request_turn,
@@ -727,7 +722,7 @@ def build_agent_job_runner():
                     "RESULTADOS VERIFICÁVEIS DOS AGENTES ESPECIALIZADOS:",
                     f"Agentes concluídos: {multi_result.successful}; falhas: {multi_result.failed}.",
                     f"Chamadas de ferramentas: {specialist_tool_calls_total}; resultados confirmados: {specialist_tool_successes_total}.",
-                    "Cada agente teve conversa independente. Ferramentas de especialistas são somente leitura.",
+                    "Cada agente teve conversa independente e utilizou as ferramentas disponíveis no executor.",
                     "Agentes sem ferramenta confirmada produziram análise baseada apenas no contexto do modelo.",
                 ]
                 for outcome in multi_result.outcomes:
