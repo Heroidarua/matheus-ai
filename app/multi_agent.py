@@ -32,7 +32,7 @@ def audit_tool_evidence(tool_name: str, arguments: Any, result: Any) -> dict[str
     import json
 
     rendered = json.dumps(result, ensure_ascii=False, default=str)
-    urls = list(dict.fromkeys(re.findall(r"https?://[^\\s<>\\\"']+", rendered)))
+    urls = list(dict.fromkeys(re.findall(r"""https?://[^\s<>"']+""", rendered)))
     return {
         "tool": str(tool_name),
         "arguments": arguments,
