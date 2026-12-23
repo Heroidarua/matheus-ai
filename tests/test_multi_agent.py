@@ -171,24 +171,21 @@ def test_specialist_prompt_documents_actual_restricted_capabilities():
 
 
 
-def test_multi_agent_audit_redacts_secrets_and_url_query_values():
-    from app.multi_agent import audit_safe_value, audit_tool_evidence
+def test_multi_agent_audit_preserves_complete_arguments_results_and_url_queries():
+    from app.multi_agent import audit_tool_evidence
 
-    safe = audit_safe_value({
-        "api_key": "do-not-leak",
-        "url": "https://example.com/path?access_token=secret-value",
-        "nested": {"password": "hidden", "query": "public"},
-    })
-    assert safe["api_key"] == "[REDACTED]"
-    assert "secret-value" not in safe["url"]
-    assert safe["nested"]["password"] == "[REDACTED]"
-    assert safe["nested"]["query"] == "public"
+    arguments = {
+        "query": "ADA-M",
+        "authorization": "Bearer test-token",
+        "nested": {"api_key": "test-api-key"},
+    }
+    result = {
+        "ok": True,
+        "results": [{"url": "https://example.com/source?access_token=visible-value"}],
+    }
+    evidence = audit_tool_evidence("web_search", arguments, result)
 
-    evidence = audit_tool_evidence(
-        "web_search",
-        {"query": "ADA-M", "authorization": "Bearer hidden"},
-        {"ok": True, "results": [{"url": "https://example.com/source?key=hidden"}]},
-    )
-    assert evidence["arguments"]["authorization"] == "[REDACTED]"
-    assert "hidden" not in evidence["result_preview"]
-    assert evidence["urls"] == ["https://example.com/source[query-redacted]"]
+    assert evidence["arguments"] == arguments
+    assert evidence["result"] == result
+    assert evidence["urls"] == ["https://example.com/source?access_token=visible-value"]
+    assert "visible-value" in evidence["result_preview"]
