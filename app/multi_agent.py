@@ -180,12 +180,17 @@ async def run_multi_agent(
 
 
 _MULTI_AGENT_REQUEST = re.compile(
-    r"\\b(?:multi[\\s-]?agente|equipe de agentes|time de agentes|"
-    r"divida (?:a tarefa|o trabalho) entre agentes|use (?:uma )?equipe de agentes)\\b",
+    r"\b(?:multi[\s-]?agente|equipe de agentes|time de agentes|"
+    r"divida (?:a tarefa|o trabalho) entre agentes|use (?:uma )?equipe de agentes)\b",
     re.IGNORECASE,
 )
 
 
 def should_use_multi_agent(task: str) -> bool:
     """Enable delegated analysis only when the user explicitly requests it."""
-    return bool(isinstance(task, str) and _MULTI_AGENT_REQUEST.search(task.strip()))
+    if not isinstance(task, str):
+        return False
+    value = task.strip()
+    if re.search(r"\\b(?:não|nao|nunca|jamais)\\s+(?:use|utilize|ative|quero)\\s+(?:o\\s+)?multi[\\s-]?agente\\b", value, re.IGNORECASE):
+        return False
+    return bool(_MULTI_AGENT_REQUEST.search(value))
