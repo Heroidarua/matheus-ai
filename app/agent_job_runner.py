@@ -584,7 +584,7 @@ def build_agent_job_runner():
                         {
                             "role": "user",
                             "content": (
-                                f"Solicitação original: {original_task}\\n\\n"
+                                f"Solicitação original: {original_task}\n\n"
                                 f"Sua subtarefa: {delegated_task}"
                             ),
                         },
@@ -609,9 +609,9 @@ def build_agent_job_runner():
                 ]
                 for outcome in multi_result.outcomes:
                     report_lines.append(
-                        f"\\n[{outcome.role.upper()} — {'OK' if outcome.ok else 'FALHOU'}]\\n{outcome.result}"
+                        f"\n[{outcome.role.upper()} — {'OK' if outcome.ok else 'FALHOU'}]\n{outcome.result}"
                     )
-                messages.append({"role": "assistant", "content": "\\n".join(report_lines)})
+                messages.append({"role": "assistant", "content": "\n".join(report_lines)})
                 emit_event({
                     "event": "multi_agent_completed",
                     "successful": multi_result.successful,
