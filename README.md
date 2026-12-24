@@ -87,6 +87,25 @@ Configure no `.env`:
 - `KNOWLEDGE_DIR`: pasta da base de conhecimento; por padrão, `data/knowledge`.
 - `APP_API_KEY`: opcional; se definida, exige o cabeçalho `X-App-Key` nas chamadas à API.
 
+### Modelo experimental Qwen4 Abliterated (opcional)
+
+A ADA-M pode testar o Qwen4-35B-A3B Abliterated por API externa, sem baixar os pesos nem consumir a RAM do VPS. A integração fica desativada por padrão e mantém o provedor principal configurado como fallback.
+
+Configure somente no ambiente privado do servidor:
+
+```dotenv
+QWEN4_ENABLED=true
+QWEN4_BASE_URL=https://inference.dagon.so/v1
+QWEN4_MODEL=qwen4-35b-a3b-uncensored
+QWEN4_API_KEY=SUA_CHAVE
+```
+
+O endpoint e o identificador acima são publicados pelo gateway Dagon Inference. Preços, provedores de backend, disponibilidade e tratamento de dados são definidos pelo serviço e podem mudar; revise os termos e a política de privacidade antes de enviar conversas reais. Não use dados sensíveis durante a avaliação. A integração usa Chat Completions compatível com OpenAI.
+
+Quando ativado, o Qwen4 atende conversas, programação e jobs persistentes. Em erros transitórios HTTP (429/5xx), a ADA-M tenta novamente usando o modelo principal. Erros de autenticação não são mascarados por fallback. A execução de ferramentas continua sujeita às confirmações e controles já existentes na ADA-M; trocar o modelo não concede permissões adicionais.
+
+Para voltar imediatamente ao modelo principal, defina `QWEN4_ENABLED=false` e reinicie o serviço. Não é necessário alterar o código ou o executor.
+
 ## Deploy no Render
 
 O blueprint `render.yaml` cria somente o serviço web. **Ele não hospeda automaticamente os pesos do modelo nem faz fine-tuning.** Configure um endpoint de modelo acessível pela internet em `MODEL_BASE_URL`, o nome em `MODEL_NAME` e os segredos nas variáveis de ambiente do Render. Não coloque chaves no código nem no repositório. Os arquivos de `data/knowledge/` são copiados para a imagem durante o build.
