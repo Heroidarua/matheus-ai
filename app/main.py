@@ -123,6 +123,13 @@ AI_PROVIDER = os.getenv("AI_PROVIDER", "google").strip().lower()
 INFERX_BASE_URL = os.getenv("INFERX_BASE_URL", "").strip().rstrip("/")
 INFERX_MODEL = os.getenv("INFERX_MODEL", "").strip()
 INFERX_API_KEY = os.getenv("INFERX_API_KEY", "").strip()
+# Provedor experimental de maior liberdade. Desativado por padrão; nunca substitui
+# o modelo principal até que a chave e a ativação sejam configuradas no ambiente.
+QWEN4_ENABLED = os.getenv("QWEN4_ENABLED", "false").strip().lower() in {"1", "true", "yes", "on"}
+QWEN4_BASE_URL = os.getenv("QWEN4_BASE_URL", "https://inference.dagon.so/v1").strip().rstrip("/")
+QWEN4_MODEL = os.getenv("QWEN4_MODEL", "qwen4-35b-a3b-uncensored").strip()
+QWEN4_API_KEY = os.getenv("QWEN4_API_KEY", "").strip()
+QWEN4_CONFIGURED = bool(QWEN4_ENABLED and QWEN4_BASE_URL and QWEN4_MODEL and QWEN4_API_KEY)
 MODEL_FALLBACK_NAME = os.getenv("MODEL_FALLBACK_NAME", GROQ_MODEL_NAME).strip()
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "").strip()
 if AI_PROVIDER == "inferx":
@@ -2707,11 +2714,21 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         active_model_name = INFERX_MODEL
         headers = {"Authorization": f"Bearer {INFERX_API_KEY}"}
         print("Model routing: programming request -> InferX coder")
-    # O fallback do InferX é preparado antes da chamada: Gemma continua disponível.
+    # Quando ativado, o Qwen4 experimental atende todas as conversas (inclusive código).
+    # O modelo principal configurado continua sendo o fallback e não é sobrescrito.
+    if QWEN4_CONFIGURED and not USE_ANTHROPIC:
+        active_model_base_url = QWEN4_BASE_URL
+        active_model_name = QWEN4_MODEL
+        headers = {"Authorization": f"Bearer {QWEN4_API_KEY}"}
+        print("Model routing: Qwen4 Abliterated experimental provider")
+    # O fallback do provedor experimental/coder é preparado antes da chamada.
     primary_model_base_url = active_model_base_url
     primary_model_name = active_model_name
     primary_headers = headers
-    inferx_selected = active_model_base_url == INFERX_BASE_URL and bool(INFERX_BASE_URL)
+    inferx_selected = (
+        (active_model_base_url == INFERX_BASE_URL and bool(INFERX_BASE_URL))
+        or (QWEN4_CONFIGURED and active_model_base_url == QWEN4_BASE_URL)
+    )
     if inferx_selected:
         fallback_model_base_url = MODEL_BASE_URL
         fallback_model_name = MODEL_NAME
