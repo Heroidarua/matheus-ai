@@ -2931,7 +2931,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                         detail = ollama_credit_warning() if fallback_upstream.status_code == 402 else (
                                             f"Modelo fallback HTTP {fallback_upstream.status_code}: {body}"
                                         )
-                                        yield "event: error\\ndata: " + json.dumps({"detail": detail}, ensure_ascii=False) + "\\n\\n"
+                                        yield "event: error\ndata: " + json.dumps({"detail": detail}, ensure_ascii=False) + "\n\n"
                                         return
                                     async for line in fallback_upstream.aiter_lines():
                                         if not line.startswith("data:"):
@@ -2948,14 +2948,14 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                                 delta = "".join(str(part.get("text", "")) for part in delta if isinstance(part, dict))
                                             if isinstance(delta, str) and delta:
                                                 streamed_reply += delta
-                                                yield "data: " + json.dumps({"token": delta}, ensure_ascii=False) + "\\n\\n"
+                                                yield "data: " + json.dumps({"token": delta}, ensure_ascii=False) + "\n\n"
                                         except (ValueError, TypeError, IndexError):
                                             continue
                                 active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
                                 payload["model"] = active_model_name
                                 stream_payload["model"] = active_model_name
                                 DIAGNOSTICS["successes"] += 1
-                                yield "event: done\\ndata: " + json.dumps({"model": active_model_name, "sources": sources}, ensure_ascii=False) + "\\n\\n"
+                                yield "event: done\ndata: " + json.dumps({"model": active_model_name, "sources": sources}, ensure_ascii=False) + "\n\n"
                                 return
                             if upstream.status_code >= 400:
                                 DIAGNOSTICS["errors"] += 1
