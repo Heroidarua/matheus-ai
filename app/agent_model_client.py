@@ -45,8 +45,8 @@ class AgentModelClient:
             response = await self.request_completion(
                 client, payload, self.headers, self.base_url
             )
-            if response.status_code == 429 and self.inferx_selected:
-                print("InferX quota/rate limit reached; retrying with the primary model.")
+            if response.status_code in {429, 500, 502, 503, 504} and self.inferx_selected:
+                print("Experimental model unavailable/rate-limited; retrying with the primary model.")
                 fallback_payload = dict(payload)
                 fallback_payload["model"] = self.fallback_model_name
                 return await self.request_completion(
