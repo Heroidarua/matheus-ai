@@ -2809,7 +2809,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if request.stream and not web_loop_active:
         async def stream_reply():
             import json
-            nonlocal web_loop_active, loop_status
+            from contextlib import asynccontextmanager
+            nonlocal web_loop_active, loop_status, active_model_name
             # Se o loop de web rodou, envia o status final antes dos tokens
             if web_loop_active and loop_status.get("status"):
                 yield "data: " + json.dumps({"status": "Pesquisa concluída"}, ensure_ascii=False) + "\n\n"
@@ -2818,6 +2819,23 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             streamed_reply = ""
             stream_finish_reason = None
             upstream_completed = False
+
+            @asynccontextmanager
+            async def _open_stream_with_retries(client, url, request_headers, request_json):
+                for attempt in range(3):
+                    async with client.stream("POST", url, headers=request_headers, json=request_json) as candidate:
+                        if candidate.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
+                            yield candidate
+                            return
+                        await candidate.aread()
+                        retry_after = candidate.headers.get("retry-after")
+                        try:
+                            delay = min(max(float(retry_after), 0.5), 4.0) if retry_after else 1.0 * (2 ** attempt)
+                        except (TypeError, ValueError):
+                            delay = 1.0 * (2 ** attempt)
+                        print(f"Streaming model HTTP {candidate.status_code}; retry {attempt + 1}/2 in {delay:.1f}s")
+                    await asyncio.sleep(delay)
+
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0)) as stream_client:
                     if USE_ANTHROPIC:
@@ -2856,7 +2874,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 except (ValueError, TypeError):
                                     continue
                     else:
-                        async with stream_client.stream("POST", f"{active_model_base_url}/chat/completions", headers=headers, json=stream_payload) as upstream:
+                        async with _open_stream_with_retries(stream_client, f"{active_model_base_url}/chat/completions", headers, stream_payload) as upstream:
                             if upstream.status_code in {429, 500, 502, 503, 504} and inferx_selected:
                                 await upstream.aread()
                                 print("Experimental model unavailable/rate-limited; retrying this request with the primary model.")
@@ -2884,6 +2902,51 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                             continue
                                 DIAGNOSTICS["successes"] += 1
                                 yield "event: done\ndata: " + json.dumps({"model": fallback_model_name, "sources": sources}, ensure_ascii=False) + "\n\n"
+                                return
+                            if (
+                                upstream.status_code in {429, 500, 502, 503, 504}
+                                and ollama_cloud_fallback_selected
+                                and not streamed_reply
+                            ):
+                                await upstream.aread()
+                                fallback_payload = {**stream_payload, "model": OLLAMA_CLOUD_FALLBACK_NAME}
+                                print(f"Streaming fallback: {active_model_name} -> {OLLAMA_CLOUD_FALLBACK_NAME}")
+                                async with stream_client.stream(
+                                    "POST",
+                                    f"{MODEL_BASE_URL}/chat/completions",
+                                    headers=headers,
+                                    json=fallback_payload,
+                                ) as fallback_upstream:
+                                    if fallback_upstream.status_code >= 400:
+                                        body = (await fallback_upstream.aread()).decode("utf-8", errors="replace")[:500]
+                                        detail = ollama_credit_warning() if fallback_upstream.status_code == 402 else (
+                                            f"Modelo fallback HTTP {fallback_upstream.status_code}: {body}"
+                                        )
+                                        yield "event: error\\ndata: " + json.dumps({"detail": detail}, ensure_ascii=False) + "\\n\\n"
+                                        return
+                                    async for line in fallback_upstream.aiter_lines():
+                                        if not line.startswith("data:"):
+                                            continue
+                                        raw = line[5:].strip()
+                                        if raw == "[DONE]":
+                                            upstream_completed = True
+                                            break
+                                        try:
+                                            chunk = json.loads(raw)
+                                            choices = chunk.get("choices") or []
+                                            delta = (choices[0].get("delta") or {}).get("content", "") if choices else ""
+                                            if isinstance(delta, list):
+                                                delta = "".join(str(part.get("text", "")) for part in delta if isinstance(part, dict))
+                                            if isinstance(delta, str) and delta:
+                                                streamed_reply += delta
+                                                yield "data: " + json.dumps({"token": delta}, ensure_ascii=False) + "\\n\\n"
+                                        except (ValueError, TypeError, IndexError):
+                                            continue
+                                active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+                                payload["model"] = active_model_name
+                                stream_payload["model"] = active_model_name
+                                DIAGNOSTICS["successes"] += 1
+                                yield "event: done\\ndata: " + json.dumps({"model": active_model_name, "sources": sources}, ensure_ascii=False) + "\\n\\n"
                                 return
                             if upstream.status_code >= 400:
                                 DIAGNOSTICS["errors"] += 1
@@ -2924,6 +2987,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 while needs_continuation:
                     continuation_payload = dict(payload)
                     continuation_payload["max_tokens"] = RESPONSE_CHUNK_TOKENS
+                    continuation_payload["model"] = active_model_name
                     continuation_payload["messages"] = list(messages) + [
                         {"role": "assistant", "content": streamed_reply},
                         {"role": "user", "content": (
