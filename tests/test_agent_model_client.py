@@ -149,3 +149,84 @@ async def test_model_client_retries_transient_status(monkeypatch):
 
     assert response.status_code == 200
     assert len(calls) == 2
+
+@pytest.mark.asyncio
+async def test_model_client_uses_configured_fallback_after_transient_retries(monkeypatch):
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append((dict(payload), headers, base_url))
+        return Response(503)
+
+    async def no_wait(_seconds):
+        return None
+
+    import app.agent_model_client as module
+    monkeypatch.setattr(module.asyncio, "sleep", no_wait)
+    model_client = AgentModelClient(
+        base_payload={"model": "deepseek-v4.1-flash"},
+        request_completion=request,
+        headers={"Authorization": "Bearer ollama"},
+        base_url="https://ollama.com/v1",
+        fallback_base_url="https://ollama.com/v1",
+        fallback_model_name="gemma4:31b",
+        fallback_on_transient=True,
+    )
+    response = await model_client.complete(object(), [{"role": "user", "content": "hello"}], False)
+    assert response.status_code == 503
+    assert len(calls) == 4
+    assert calls[-1][0]["model"] == "gemma4:31b"
+    assert calls[-1][1] == {"Authorization": "Bearer ollama"}
+    assert calls[-1][2] == "https://ollama.com/v1"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status_code", [401, 403, 404, 402])
+async def test_model_client_does_not_use_configured_fallback_for_non_transient_errors(status_code):
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append(payload)
+        return Response(status_code)
+
+    model_client = AgentModelClient(
+        base_payload={"model": "deepseek-v4.1-flash"},
+        request_completion=request,
+        headers={},
+        base_url="https://ollama.com/v1",
+        fallback_base_url="https://ollama.com/v1",
+        fallback_model_name="gemma4:31b",
+        fallback_on_transient=True,
+    )
+    response = await model_client.complete(object(), [{"role": "user", "content": "hello"}], False)
+    assert response.status_code == status_code
+    assert len(calls) == 1
+
+
+@pytest.mark.asyncio
+async def test_model_client_does_not_fallback_when_primary_recovers(monkeypatch):
+    calls = []
+
+    async def request(client, payload, headers, base_url):
+        calls.append(payload)
+        return Response(503) if len(calls) == 1 else Response(200)
+
+    async def no_wait(_seconds):
+        return None
+
+    import app.agent_model_client as module
+    monkeypatch.setattr(module.asyncio, "sleep", no_wait)
+    model_client = AgentModelClient(
+        base_payload={"model": "deepseek-v4.1-flash"},
+        request_completion=request,
+        headers={},
+        base_url="https://ollama.com/v1",
+        fallback_base_url="https://ollama.com/v1",
+        fallback_model_name="gemma4:31b",
+        fallback_on_transient=True,
+    )
+    response = await model_client.complete(object(), [{"role": "user", "content": "hello"}], False)
+    assert response.status_code == 200
+    assert len(calls) == 2
+    assert calls[0]["model"] == "deepseek-v4.1-flash"
+    assert calls[1]["model"] == "deepseek-v4.1-flash"

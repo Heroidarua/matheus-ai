@@ -22,6 +22,7 @@ class AgentModelClient:
         fallback_base_url: str = "",
         fallback_model_name: str = "",
         fallback_headers: dict[str, str] | None = None,
+        fallback_on_transient: bool = False,
         tool_call_max_tokens: int = 8192,
     ) -> None:
         self.base_payload = dict(base_payload)
@@ -32,6 +33,7 @@ class AgentModelClient:
         self.fallback_base_url = fallback_base_url
         self.fallback_model_name = fallback_model_name
         self.fallback_headers = dict(fallback_headers or {})
+        self.fallback_on_transient = bool(fallback_on_transient)
         self.tool_call_max_tokens = int(tool_call_max_tokens)
 
     async def complete(self, client: Any, messages: list[dict[str, Any]], use_tools: bool) -> Any:
@@ -71,4 +73,20 @@ class AgentModelClient:
                 f"retry {attempt + 1}/2 in {delay:.1f}s"
             )
             await asyncio.sleep(delay)
+        if (
+            self.fallback_on_transient
+            and response is not None
+            and response.status_code in {429, 500, 502, 503, 504}
+            and self.fallback_base_url
+            and self.fallback_model_name
+        ):
+            print(
+                f"Primary model returned HTTP {response.status_code}; "
+                f"trying configured fallback {self.fallback_model_name}."
+            )
+            fallback_payload = dict(payload)
+            fallback_payload["model"] = self.fallback_model_name
+            return await self.request_completion(
+                client, fallback_payload, self.headers, self.fallback_base_url
+            )
         return response

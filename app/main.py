@@ -132,6 +132,8 @@ QWEN4_API_KEY = os.getenv("QWEN4_API_KEY", "").strip()
 QWEN4_CONFIGURED = bool(QWEN4_ENABLED and QWEN4_BASE_URL and QWEN4_MODEL and QWEN4_API_KEY)
 MODEL_FALLBACK_NAME = os.getenv("MODEL_FALLBACK_NAME", GROQ_MODEL_NAME).strip()
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "").strip()
+# Modelo alternativo opcional no mesmo endpoint Ollama Cloud.
+OLLAMA_CLOUD_FALLBACK_NAME = os.getenv("OLLAMA_CLOUD_FALLBACK_NAME", "").strip()
 if AI_PROVIDER == "inferx":
     MODEL_BASE_URL = INFERX_BASE_URL
     MODEL_NAME = INFERX_MODEL
@@ -2745,6 +2747,18 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         fallback_model_base_url = ""
         fallback_model_name = ""
         fallback_headers = {}
+    ollama_cloud_fallback_selected = bool(
+        OLLAMA_CLOUD_FALLBACK_NAME
+        and not USE_ANTHROPIC
+        and not inferx_selected
+        and active_model_base_url == MODEL_BASE_URL
+        and "ollama.com" in MODEL_BASE_URL.lower()
+        and OLLAMA_CLOUD_FALLBACK_NAME != active_model_name
+    )
+    if ollama_cloud_fallback_selected:
+        fallback_model_base_url = MODEL_BASE_URL
+        fallback_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+        fallback_headers = dict(headers)
     # Orçamento maior evita cortes prematuros; o tamanho escolhido ainda orienta a concisão do texto.
     max_output_tokens = response_token_budget(request.response_length)
     payload: dict[str, Any] = {
@@ -2800,7 +2814,8 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
     if request.stream and not web_loop_active:
         async def stream_reply():
             import json
-            nonlocal web_loop_active, loop_status
+            from contextlib import asynccontextmanager
+            nonlocal web_loop_active, loop_status, active_model_name
             # Se o loop de web rodou, envia o status final antes dos tokens
             if web_loop_active and loop_status.get("status"):
                 yield "data: " + json.dumps({"status": "Pesquisa concluída"}, ensure_ascii=False) + "\n\n"
@@ -2809,6 +2824,23 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             streamed_reply = ""
             stream_finish_reason = None
             upstream_completed = False
+
+            @asynccontextmanager
+            async def _open_stream_with_retries(client, url, request_headers, request_json):
+                for attempt in range(3):
+                    async with client.stream("POST", url, headers=request_headers, json=request_json) as candidate:
+                        if candidate.status_code not in {429, 500, 502, 503, 504} or attempt == 2:
+                            yield candidate
+                            return
+                        await candidate.aread()
+                        retry_after = candidate.headers.get("retry-after")
+                        try:
+                            delay = min(max(float(retry_after), 0.5), 4.0) if retry_after else 1.0 * (2 ** attempt)
+                        except (TypeError, ValueError):
+                            delay = 1.0 * (2 ** attempt)
+                        print(f"Streaming model HTTP {candidate.status_code}; retry {attempt + 1}/2 in {delay:.1f}s")
+                    await asyncio.sleep(delay)
+
             try:
                 async with httpx.AsyncClient(timeout=httpx.Timeout(180.0, connect=15.0)) as stream_client:
                     if USE_ANTHROPIC:
@@ -2847,7 +2879,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 except (ValueError, TypeError):
                                     continue
                     else:
-                        async with stream_client.stream("POST", f"{active_model_base_url}/chat/completions", headers=headers, json=stream_payload) as upstream:
+                        stream_context = (
+                            stream_client.stream("POST", f"{active_model_base_url}/chat/completions", headers=headers, json=stream_payload)
+                            if inferx_selected
+                            else _open_stream_with_retries(stream_client, f"{active_model_base_url}/chat/completions", headers, stream_payload)
+                        )
+                        async with stream_context as upstream:
                             if upstream.status_code in {429, 500, 502, 503, 504} and inferx_selected:
                                 await upstream.aread()
                                 print("Experimental model unavailable/rate-limited; retrying this request with the primary model.")
@@ -2875,6 +2912,60 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                             continue
                                 DIAGNOSTICS["successes"] += 1
                                 yield "event: done\ndata: " + json.dumps({"model": fallback_model_name, "sources": sources}, ensure_ascii=False) + "\n\n"
+                                return
+                            if (
+                                upstream.status_code in {429, 500, 502, 503, 504}
+                                and ollama_cloud_fallback_selected
+                                and not streamed_reply
+                            ):
+                                await upstream.aread()
+                                fallback_payload = {**stream_payload, "model": OLLAMA_CLOUD_FALLBACK_NAME}
+                                print(f"Streaming fallback: {active_model_name} -> {OLLAMA_CLOUD_FALLBACK_NAME}")
+                                async with stream_client.stream(
+                                    "POST",
+                                    f"{MODEL_BASE_URL}/chat/completions",
+                                    headers=headers,
+                                    json=fallback_payload,
+                                ) as fallback_upstream:
+                                    if fallback_upstream.status_code >= 400:
+                                        body = (await fallback_upstream.aread()).decode("utf-8", errors="replace")[:500]
+                                        detail = ollama_credit_warning() if fallback_upstream.status_code == 402 else (
+                                            f"Modelo fallback HTTP {fallback_upstream.status_code}: {body}"
+                                        )
+                                        yield "event: error\ndata: " + json.dumps({"detail": detail}, ensure_ascii=False) + "\n\n"
+                                        return
+                                    async for line in fallback_upstream.aiter_lines():
+                                        if not line.startswith("data:"):
+                                            continue
+                                        raw = line[5:].strip()
+                                        if raw == "[DONE]":
+                                            upstream_completed = True
+                                            break
+                                        try:
+                                            chunk = json.loads(raw)
+                                            choices = chunk.get("choices") or []
+                                            delta = (choices[0].get("delta") or {}).get("content", "") if choices else ""
+                                            if isinstance(delta, list):
+                                                delta = "".join(str(part.get("text", "")) for part in delta if isinstance(part, dict))
+                                            if isinstance(delta, str) and delta:
+                                                streamed_reply += delta
+                                                yield "data: " + json.dumps({"token": delta}, ensure_ascii=False) + "\n\n"
+                                        except (ValueError, TypeError, IndexError):
+                                            continue
+                                active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+                                payload["model"] = active_model_name
+                                stream_payload["model"] = active_model_name
+                                artifact = None
+                                try:
+                                    artifact = await asyncio.to_thread(save_response_artifact, session_id, streamed_reply)
+                                except Exception as artifact_error:
+                                    print(f"Response artifact save failed ({type(artifact_error).__name__})")
+                                DIAGNOSTICS["successes"] += 1
+                                DIAGNOSTICS["last_error"] = None
+                                done_payload = {"model": active_model_name, "sources": sources}
+                                if artifact:
+                                    done_payload["artifact"] = artifact
+                                yield "event: done\ndata: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
                                 return
                             if upstream.status_code >= 400:
                                 DIAGNOSTICS["errors"] += 1
@@ -2915,6 +3006,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                 while needs_continuation:
                     continuation_payload = dict(payload)
                     continuation_payload["max_tokens"] = RESPONSE_CHUNK_TOKENS
+                    continuation_payload["model"] = active_model_name
                     continuation_payload["messages"] = list(messages) + [
                         {"role": "assistant", "content": streamed_reply},
                         {"role": "user", "content": (
@@ -3060,6 +3152,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         fallback_base_url=fallback_model_base_url,
         fallback_model_name=fallback_model_name,
         fallback_headers=fallback_headers,
+        fallback_on_transient=ollama_cloud_fallback_selected,
         tool_call_max_tokens=TOOL_CALL_MAX_TOKENS,
     )
 
@@ -3571,6 +3664,25 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     await asyncio.sleep(delay)
             assert response is not None
 
+        # Fallback opcional Ollama Cloud após as 3 tentativas transitórias do principal.
+        # Não mascara erros de autenticação, créditos ou configuração.
+        if (
+            response.status_code in {429, 500, 502, 503, 504}
+            and ollama_cloud_fallback_selected
+        ):
+            print(f"Ollama Cloud {active_model_name} indisponível; tentando {OLLAMA_CLOUD_FALLBACK_NAME}.")
+            cloud_fallback_payload = dict(payload)
+            cloud_fallback_payload["model"] = OLLAMA_CLOUD_FALLBACK_NAME
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as fallback_client:
+                response = await _request_chat_completion(
+                    fallback_client, cloud_fallback_payload, headers, MODEL_BASE_URL
+                )
+            if response.status_code < 400:
+                active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+                payload["model"] = active_model_name
+            else:
+                print(f"Ollama Cloud fallback HTTP {response.status_code}: {response.text[:800]}")
+
         # Se o modelo principal continuar indisponível após as tentativas,
         # tenta um modelo fallback como contingência para manter o chat utilizável.
         # Funciona para 429 (rate limit) e 503 (service unavailable).
@@ -3629,6 +3741,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             continuations += 1
             continuation_payload = dict(payload)
             continuation_payload["max_tokens"] = 8192
+            continuation_payload["model"] = active_model_name
             continuation_payload["messages"] = messages + [
                 {"role": "assistant", "content": reply},
                 {"role": "user", "content": "Continue exatamente de onde parou. Não repita o que já escreveu e conclua a resposta."},
