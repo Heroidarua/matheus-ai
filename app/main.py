@@ -2754,6 +2754,10 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         and active_model_base_url == MODEL_BASE_URL
         and "ollama.com" in MODEL_BASE_URL.lower()
     )
+    if ollama_cloud_fallback_selected:
+        fallback_model_base_url = MODEL_BASE_URL
+        fallback_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+        fallback_headers = dict(headers)
     # Orçamento maior evita cortes prematuros; o tamanho escolhido ainda orienta a concisão do texto.
     max_output_tokens = response_token_budget(request.response_length)
     payload: dict[str, Any] = {
@@ -2874,7 +2878,12 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 except (ValueError, TypeError):
                                     continue
                     else:
-                        async with _open_stream_with_retries(stream_client, f"{active_model_base_url}/chat/completions", headers, stream_payload) as upstream:
+                        stream_context = (
+                            stream_client.stream("POST", f"{active_model_base_url}/chat/completions", headers=headers, json=stream_payload)
+                            if inferx_selected
+                            else _open_stream_with_retries(stream_client, f"{active_model_base_url}/chat/completions", headers, stream_payload)
+                        )
+                        async with stream_context as upstream:
                             if upstream.status_code in {429, 500, 502, 503, 504} and inferx_selected:
                                 await upstream.aread()
                                 print("Experimental model unavailable/rate-limited; retrying this request with the primary model.")
