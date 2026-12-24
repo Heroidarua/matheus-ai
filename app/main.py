@@ -2753,6 +2753,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         and not inferx_selected
         and active_model_base_url == MODEL_BASE_URL
         and "ollama.com" in MODEL_BASE_URL.lower()
+        and OLLAMA_CLOUD_FALLBACK_NAME != active_model_name
     )
     if ollama_cloud_fallback_selected:
         fallback_model_base_url = MODEL_BASE_URL
@@ -2954,8 +2955,17 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                 active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
                                 payload["model"] = active_model_name
                                 stream_payload["model"] = active_model_name
+                                artifact = None
+                                try:
+                                    artifact = await asyncio.to_thread(save_response_artifact, session_id, streamed_reply)
+                                except Exception as artifact_error:
+                                    print(f"Response artifact save failed ({type(artifact_error).__name__})")
                                 DIAGNOSTICS["successes"] += 1
-                                yield "event: done\ndata: " + json.dumps({"model": active_model_name, "sources": sources}, ensure_ascii=False) + "\n\n"
+                                DIAGNOSTICS["last_error"] = None
+                                done_payload = {"model": active_model_name, "sources": sources}
+                                if artifact:
+                                    done_payload["artifact"] = artifact
+                                yield "event: done\ndata: " + json.dumps(done_payload, ensure_ascii=False) + "\n\n"
                                 return
                             if upstream.status_code >= 400:
                                 DIAGNOSTICS["errors"] += 1
