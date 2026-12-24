@@ -64,6 +64,10 @@ def _model_client(main: Any, task: str, response_length: str = "detalhada") -> t
         model_name = main.INFERX_MODEL
         headers = {"Authorization": f"Bearer {main.INFERX_API_KEY}"}
 
+    # Não permita que jobs silenciosamente usem o modelo padrão se a opção experimental
+    # foi explicitamente ativada, mas está sem credenciais.
+    if main.QWEN4_ENABLED and not main.QWEN4_CONFIGURED:
+        raise RuntimeError("QWEN4_ENABLED está ativo, mas o provedor Qwen4 não está configurado.")
     # Mantém o mesmo provedor experimental em tarefas de chat e jobs persistentes.
     if main.QWEN4_CONFIGURED and not main.USE_ANTHROPIC:
         base_url = main.QWEN4_BASE_URL
