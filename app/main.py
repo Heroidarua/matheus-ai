@@ -2271,6 +2271,11 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             status_code=503,
             detail="O provedor alternativo não está configurado corretamente no servidor.",
         )
+    if QWEN4_ENABLED and not QWEN4_CONFIGURED:
+        raise HTTPException(
+            status_code=503,
+            detail="QWEN4_ENABLED está ativo, mas a URL, o modelo ou a chave da API não estão configurados.",
+        )
     # Não bloquear mensagens por conterem senhas, tokens ou chaves API.
     # Segredos internos continuam protegidos pelas instruções do sistema.
     if not last_user_message and isinstance(request.messages[-1].content, str):
