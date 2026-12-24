@@ -132,6 +132,8 @@ QWEN4_API_KEY = os.getenv("QWEN4_API_KEY", "").strip()
 QWEN4_CONFIGURED = bool(QWEN4_ENABLED and QWEN4_BASE_URL and QWEN4_MODEL and QWEN4_API_KEY)
 MODEL_FALLBACK_NAME = os.getenv("MODEL_FALLBACK_NAME", GROQ_MODEL_NAME).strip()
 OLLAMA_API_KEY = os.getenv("OLLAMA_API_KEY", "").strip()
+# Modelo alternativo opcional no mesmo endpoint Ollama Cloud.
+OLLAMA_CLOUD_FALLBACK_NAME = os.getenv("OLLAMA_CLOUD_FALLBACK_NAME", "").strip()
 if AI_PROVIDER == "inferx":
     MODEL_BASE_URL = INFERX_BASE_URL
     MODEL_NAME = INFERX_MODEL
@@ -2745,6 +2747,13 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         fallback_model_base_url = ""
         fallback_model_name = ""
         fallback_headers = {}
+    ollama_cloud_fallback_selected = bool(
+        OLLAMA_CLOUD_FALLBACK_NAME
+        and not USE_ANTHROPIC
+        and not inferx_selected
+        and active_model_base_url == MODEL_BASE_URL
+        and "ollama.com" in MODEL_BASE_URL.lower()
+    )
     # Orçamento maior evita cortes prematuros; o tamanho escolhido ainda orienta a concisão do texto.
     max_output_tokens = response_token_budget(request.response_length)
     payload: dict[str, Any] = {
@@ -3060,6 +3069,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
         fallback_base_url=fallback_model_base_url,
         fallback_model_name=fallback_model_name,
         fallback_headers=fallback_headers,
+        fallback_on_transient=ollama_cloud_fallback_selected,
         tool_call_max_tokens=TOOL_CALL_MAX_TOKENS,
     )
 
@@ -3571,6 +3581,25 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                     await asyncio.sleep(delay)
             assert response is not None
 
+        # Fallback opcional Ollama Cloud após as 3 tentativas transitórias do principal.
+        # Não mascara erros de autenticação, créditos ou configuração.
+        if (
+            response.status_code in {429, 500, 502, 503, 504}
+            and ollama_cloud_fallback_selected
+        ):
+            print(f"Ollama Cloud {active_model_name} indisponível; tentando {OLLAMA_CLOUD_FALLBACK_NAME}.")
+            cloud_fallback_payload = dict(payload)
+            cloud_fallback_payload["model"] = OLLAMA_CLOUD_FALLBACK_NAME
+            async with httpx.AsyncClient(timeout=httpx.Timeout(60.0, connect=8.0)) as fallback_client:
+                response = await _request_chat_completion(
+                    fallback_client, cloud_fallback_payload, headers, MODEL_BASE_URL
+                )
+            if response.status_code < 400:
+                active_model_name = OLLAMA_CLOUD_FALLBACK_NAME
+                payload["model"] = active_model_name
+            else:
+                print(f"Ollama Cloud fallback HTTP {response.status_code}: {response.text[:800]}")
+
         # Se o modelo principal continuar indisponível após as tentativas,
         # tenta um modelo fallback como contingência para manter o chat utilizável.
         # Funciona para 429 (rate limit) e 503 (service unavailable).
@@ -3629,6 +3658,7 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
             continuations += 1
             continuation_payload = dict(payload)
             continuation_payload["max_tokens"] = 8192
+            continuation_payload["model"] = active_model_name
             continuation_payload["messages"] = messages + [
                 {"role": "assistant", "content": reply},
                 {"role": "user", "content": "Continue exatamente de onde parou. Não repita o que já escreveu e conclua a resposta."},
