@@ -2843,9 +2843,9 @@ async def chat(request: ChatRequest, http_request: Request) -> ChatResponse:
                                     continue
                     else:
                         async with stream_client.stream("POST", f"{active_model_base_url}/chat/completions", headers=headers, json=stream_payload) as upstream:
-                            if upstream.status_code == 429 and inferx_selected:
+                            if upstream.status_code in {429, 500, 502, 503, 504} and inferx_selected:
                                 await upstream.aread()
-                                print("InferX quota/rate limit reached; retrying this request with the primary model.")
+                                print("Experimental model unavailable/rate-limited; retrying this request with the primary model.")
                                 async with stream_client.stream("POST", f"{fallback_model_base_url}/chat/completions", headers=fallback_headers, json={**stream_payload, "model": fallback_model_name}) as fallback_upstream:
                                     if fallback_upstream.status_code >= 400:
                                         body = (await fallback_upstream.aread()).decode("utf-8", errors="replace")[:500]
